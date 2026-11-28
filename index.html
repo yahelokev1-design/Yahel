@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>הלוח שלנו</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#4f46e5">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="הלוח שלנו">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<style>
+:root{--p:#4f46e5;--bg:#f6f7fb;--card:#fff;--tx:#1f2937;--mut:#6b7280;--ln:#e5e7eb;--ok:#16a34a;--bad:#dc2626}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#1a1d24;--tx:#e5e7eb;--mut:#9ca3af;--ln:#2b2f38}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;font-size:16px}
+button,input,select,textarea{font:inherit;color:inherit}
+.hidden{display:none!important}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--ln);padding:calc(env(safe-area-inset-top) + 10px) 14px 8px}
+.hrow{display:flex;align-items:center;gap:8px}
+.htitle{font-weight:700;font-size:18px;flex:1}
+.hsub{color:var(--mut);font-size:13px}
+.icon-btn{background:none;border:none;font-size:20px;padding:6px 10px;border-radius:10px;cursor:pointer}
+.seg{display:flex;background:var(--bg);border-radius:10px;padding:3px;margin-top:8px}
+.seg button{flex:1;border:none;background:none;padding:6px;border-radius:8px;cursor:pointer}
+.seg button.on{background:var(--card);box-shadow:0 1px 3px #0002;font-weight:600}
+main{padding:12px 12px 110px}
+nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--ln);display:flex;padding-bottom:env(safe-area-inset-bottom);z-index:6}
+nav button{flex:1;border:none;background:none;padding:8px 0 6px;font-size:12px;color:var(--mut);cursor:pointer}
+nav button span{display:block;font-size:20px}
+nav button.on{color:var(--p);font-weight:600}
+.fab{position:fixed;left:18px;bottom:calc(76px + env(safe-area-inset-bottom));width:58px;height:58px;border-radius:50%;border:none;background:var(--p);color:#fff;font-size:30px;box-shadow:0 4px 14px #4f46e566;z-index:7;cursor:pointer}
+.card{background:var(--card);border-radius:14px;padding:14px;margin-bottom:10px;box-shadow:0 1px 2px #0001}
+.btn{border:none;background:var(--p);color:#fff;padding:12px 16px;border-radius:12px;font-weight:600;cursor:pointer;width:100%}
+.btn.sec{background:var(--bg);color:var(--tx);border:1px solid var(--ln)}
+.btn.bad{background:var(--bad)}
+.btn.sm{width:auto;padding:8px 12px;font-size:14px}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+input,select,textarea{width:100%;padding:11px;border:1px solid var(--ln);border-radius:10px;background:var(--card)}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--ln);background:var(--card);border-radius:999px;padding:6px 12px;cursor:pointer;font-size:14px}
+.chip.on{background:var(--p);color:#fff;border-color:var(--p)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;vertical-align:middle}
+.muted{color:var(--mut);font-size:14px}
+.err{color:var(--bad);font-size:14px;margin-top:8px}
+/* day view */
+.daygrid{position:relative;background:var(--card);border-radius:14px;overflow:hidden}
+.hour{height:56px;border-top:1px solid var(--ln);position:relative}
+.hour .lbl{position:absolute;right:6px;top:2px;font-size:11px;color:var(--mut)}
+.ev{position:absolute;right:46px;left:6px;border-radius:8px;padding:4px 8px;font-size:13px;color:#fff;overflow:hidden;cursor:pointer;box-shadow:0 1px 3px #0003}
+.ev.done{opacity:.5;text-decoration:line-through}
+.nowline{position:absolute;right:40px;left:0;height:2px;background:var(--bad);z-index:2}
+.allday{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.allday .pill{color:#fff;border-radius:8px;padding:4px 10px;font-size:13px;cursor:pointer}
+/* list items */
+.li{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--ln);cursor:pointer}
+.li:last-child{border-bottom:none}
+.li .bar{width:4px;align-self:stretch;border-radius:4px}
+.li .main{flex:1;min-width:0}
+.li .t{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.li.done .t{text-decoration:line-through;color:var(--mut)}
+.chk{width:26px;height:26px;border-radius:50%;border:2px solid var(--ln);background:none;flex:none;cursor:pointer;font-size:14px}
+.chk.on{background:var(--ok);border-color:var(--ok);color:#fff}
+/* month */
+.mgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;background:var(--card);border-radius:14px;padding:6px}
+.mgrid .wd{text-align:center;font-size:12px;color:var(--mut);padding:4px 0}
+.mcell{min-height:58px;border-radius:8px;padding:3px;font-size:13px;cursor:pointer}
+.mcell.out{opacity:.35}
+.mcell.today .n{background:var(--p);color:#fff;border-radius:50%;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center}
+.mcell .dots{display:flex;flex-wrap:wrap;gap:2px;margin-top:3px}
+.mcell .dots i{width:6px;height:6px;border-radius:50%;display:block}
+.hdate{font-size:11px;color:var(--mut)}
+/* modal */
+.modal{position:fixed;inset:0;background:#0007;z-index:20;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--bg);width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:16px 16px calc(20px + env(safe-area-inset-bottom))}
+.sheet h2{margin:0 0 6px;font-size:19px}
+.rem-row{display:flex;gap:6px;margin-bottom:6px}
+.rem-row select{flex:1}
+.toast{position:fixed;top:calc(env(safe-area-inset-top) + 12px);left:50%;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 16px;border-radius:12px;z-index:30;font-size:14px;max-width:90%}
+.warn{background:#fef3c7;color:#92400e;border-radius:10px;padding:8px 10px;font-size:14px;margin-top:8px}
+.center{max-width:420px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 30px) 16px 30px}
+.logo{font-size:44px;text-align:center}
+h1{text-align:center;margin:6px 0 4px}
+</style>
+</head>
+<body>
+
+<!-- AUTH -->
+<div id="authView" class="center hidden">
+  <div class="logo">📅</div>
+  <h1>הלוח שלנו</h1>
+  <p class="muted" style="text-align:center">לוח שנה, משימות ותזכורות משותפות למשפחה</p>
+  <div class="card">
+    <div class="seg" style="margin-top:0"><button id="tabIn" class="on">כניסה</button><button id="tabUp">הרשמה</button></div>
+    <label>אימייל</label><input id="aEmail" type="email" autocomplete="email" inputmode="email">
+    <label>סיסמה (לפחות 6 תווים)</label><input id="aPass" type="password" autocomplete="current-password">
+    <div id="aErr" class="err"></div>
+    <button class="btn" id="aGo" style="margin-top:14px">כניסה</button>
+  </div>
+</div>
+
+<!-- ONBOARD -->
+<div id="onboardView" class="center hidden">
+  <div class="logo">👋</div>
+  <h1>ברוכים הבאים</h1>
+  <div class="card">
+    <label>השם שלך</label><input id="oName" placeholder="למשל: יהל">
+    <label>הצבע שלך בלוח</label><div class="chips" id="oColors"></div>
+  </div>
+  <div class="card">
+    <b>יוצרים לוח משפחתי חדש</b>
+    <label>שם הלוח</label><input id="oFam" placeholder="למשל: משפחת דוד">
+    <button class="btn" id="oCreate" style="margin-top:12px">יצירת לוח</button>
+  </div>
+  <div class="card">
+    <b>או מצטרפים ללוח קיים</b>
+    <label>קוד הזמנה</label><input id="oCode" placeholder="6 תווים" style="text-transform:uppercase">
+    <button class="btn sec" id="oJoin" style="margin-top:12px">הצטרפות</button>
+  </div>
+  <div id="oErr" class="err"></div>
+</div>
+
+<!-- APP -->
+<div id="appView" class="hidden">
+  <header>
+    <div class="hrow">
+      <button class="icon-btn" id="prevBtn">›</button>
+      <div style="flex:1;text-align:center">
+        <div class="htitle" id="hTitle"></div>
+        <div class="hsub" id="hSub"></div>
+      </div>
+      <button class="icon-btn" id="nextBtn">‹</button>
+    </div>
+    <div class="hrow" style="margin-top:6px">
+      <div class="chips" id="filterChips" style="flex:1"></div>
+      <button class="chip" id="todayBtn">היום</button>
+    </div>
+    <div class="seg" id="calSeg"><button data-v="day" class="on">יום</button><button data-v="week">שבוע</button><button data-v="month">חודש</button></div>
+  </header>
+  <main id="mainEl"></main>
+  <button class="fab" id="fab">+</button>
+  <nav>
+    <button data-t="cal" class="on"><span>📅</span>לוח</button>
+    <button data-t="tasks"><span>✅</span>משימות</button>
+    <button data-t="family"><span>👨‍👩‍👧</span>משפחה</button>
+    <button data-t="settings"><span>⚙️</span>הגדרות</button>
+  </nav>
+</div>
+
+<div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
+<div id="toast" class="toast hidden"></div>
+
+<script>
+const SUPA_URL = "https://gimhtpmgyaeydpdvmrlt.supabase.co";
+const SUPA_KEY = "sb_publishable_7kosGvVCVgYEO9ljNiMlQQ_xYrAwe6b";
+const VAPID = "BAppbykZnenju9XEabCdK5o-mfNUthG5Qx3GOZQx8_chDu-49_Fsba9t_88bILVCQIq8HimmXnCw3vwdU0yyjRM";
+const sb = supabase.createClient(SUPA_URL, SUPA_KEY);
+
+const COLORS = ["#4f46e5","#ec4899","#0ea5e9","#16a34a","#f59e0b","#ef4444","#8b5cf6","#14b8a6"];
+const FAMILY_COLOR = "#64748b";
+const CATS = ["ילדים","עבודה","בית","בריאות","אירועים","קניות","אחר"];
+const REM_OPTS = [[0,"בזמן"],[5,"5 דק׳ לפני"],[10,"10 דק׳ לפני"],[15,"15 דק׳ לפני"],[30,"30 דק׳ לפני"],[60,"שעה לפני"],[120,"שעתיים לפני"],[1440,"יום לפני"],[2880,"יומיים לפני"]];
+const REC_OPTS = [["","ללא חזרה"],["daily","כל יום"],["weekly","כל שבוע"],["monthly","כל חודש"],["yearly","כל שנה"]];
+const WD = ["א׳","ב׳","ג׳","ד׳","ה׳","ו׳","ש׳"];
+
+const S = { user:null, family:null, members:[], me:null, items:[], assignees:{}, reminders:{}, tab:"cal", view:"day", date:startOfDay(new Date()), filter:"all" };
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function toast(msg, ms=2500){ const t=$("toast"); t.textContent=msg; t.classList.remove("hidden"); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.add("hidden"),ms); }
+function startOfDay(d){ const x=new Date(d); x.setHours(0,0,0,0); return x; }
+function addDays(d,n){ const x=new Date(d); x.setDate(x.getDate()+n); return x; }
+function sameDay(a,b){ return a.getFullYear()===b.getFullYear()&&a.getMonth()===b.getMonth()&&a.getDate()===b.getDate(); }
+function hm(d){ return d.toLocaleTimeString("he-IL",{hour:"2-digit",minute:"2-digit"}); }
+function ymd(d){ return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; }
+function hmInput(d){ return `${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`; }
+function hebDate(d){ try { return new Intl.DateTimeFormat("he-u-ca-hebrew",{day:"numeric",month:"long"}).format(d); } catch(e){ return ""; } }
+function memberOf(uid){ return S.members.find(m=>m.user_id===uid); }
+function itemColor(it){ const a=S.assignees[it.id]||[]; if(a.length===1){ return memberOf(a[0])?.color||FAMILY_COLOR; } return FAMILY_COLOR; }
+function canEdit(){ return S.me && ["admin","member"].includes(S.me.role); }
+
+// ---------- recurrence ----------
+function stepDate(d, rec){ const x=new Date(d); if(rec==="daily") x.setDate(x.getDate()+1); else if(rec==="weekly") x.setDate(x.getDate()+7); else if(rec==="monthly") x.setMonth(x.getMonth()+1); else if(rec==="yearly") x.setFullYear(x.getFullYear()+1); return x; }
+function occurrences(it, from, to){ // returns [{it, start, end}]
+  const s0=new Date(it.start_at), dur=it.end_at? (new Date(it.end_at)-s0) : 0;
+  const out=[];
+  if(!it.recurrence){ const e=new Date(s0.getTime()+dur); if(s0<to && (e>from || s0>=from)) out.push({it,start:s0,end:e}); return out; }
+  const until = it.recurrence_until ? addDays(new Date(it.recurrence_until+"T00:00:00"),1) : null;
+  let s=new Date(s0), guard=0;
+  // fast-forward for daily/weekly
+  if(it.recurrence==="daily"||it.recurrence==="weekly"){ const st=it.recurrence==="daily"?1:7; const n=Math.floor((from-s0)/(st*864e5))-1; if(n>0) s=addDays(s0,n*st); }
+  while(s<to && guard++<2000){ if(until && s>=until) break; const e=new Date(s.getTime()+dur); if(e>from || s>=from) out.push({it,start:new Date(s),end:e}); s=stepDate(s,it.recurrence); }
+  return out;
+}
+function visible(it){ if(S.filter==="all") return true; const a=S.assignees[it.id]||[]; if(S.filter==="me") return a.length===0||a.includes(S.user.id); return a.length===0||a.includes(S.filter)||a.includes(S.user.id); }
+function occInRange(from,to){ return S.items.filter(visible).flatMap(it=>occurrences(it,from,to)).sort((a,b)=>a.start-b.start); }
+
+// ---------- auth ----------
+let authMode="in";
+$("tabIn").onclick=()=>{authMode="in";$("tabIn").classList.add("on");$("tabUp").classList.remove("on");$("aGo").textContent="כניסה";};
+$("tabUp").onclick=()=>{authMode="up";$("tabUp").classList.add("on");$("tabIn").classList.remove("on");$("aGo").textContent="הרשמה";};
+$("aGo").onclick=async()=>{
+  const email=$("aEmail").value.trim(), password=$("aPass").value; $("aErr").textContent="";
+  if(!email||password.length<6){ $("aErr").textContent="יש למלא אימייל וסיסמה של 6 תווים לפחות"; return; }
+  $("aGo").disabled=true;
+  try{
+    if(authMode==="up"){ const {error}=await sb.auth.signUp({email,password}); if(error && !/registered/i.test(error.message)) throw error; }
+    const {error}=await sb.auth.signInWithPassword({email,password}); if(error) throw error;
+  }catch(e){ $("aErr").textContent= /Invalid login/i.test(e.message)?"אימייל או סיסמה שגויים":e.message; }
+  $("aGo").disabled=false;
+};
+
+// ---------- onboarding ----------
+let pickColor=COLORS[0];
+function renderColors(){ $("oColors").innerHTML=COLORS.map(c=>`<button class="chip ${c===pickColor?"on":""}" data-c="${c}" style="background:${c};border-color:${c};width:34px;height:34px;padding:0;${c===pickColor?"outline:3px solid var(--tx);":""}"></button>`).join(""); $("oColors").querySelectorAll("button").forEach(b=>b.onclick=()=>{pickColor=b.dataset.c;renderColors();}); }
+$("oCreate").onclick=async()=>{ const n=$("oName").value.trim(), f=$("oFam").value.trim()||"המשפחה שלנו"; if(!n) return $("oErr").textContent="מה השם שלך?"; const {error}=await sb.rpc("create_family",{p_name:f,p_display_name:n,p_color:pickColor}); if(error) return $("oErr").textContent=error.message; boot(); };
+$("oJoin").onclick=async()=>{ const n=$("oName").value.trim(), c=$("oCode").value.trim(); if(!n) return $("oErr").textContent="מה השם שלך?"; if(!c) return $("oErr").textContent="חסר קוד הזמנה"; const {error}=await sb.rpc("join_family",{p_code:c,p_display_name:n,p_color:pickColor}); if(error) return $("oErr").textContent=error.message; boot(); };
+
+function show(v){ ["authView","onboardView","appView"].forEach(x=>$(x).classList.toggle("hidden",x!==v)); }
+
+// ---------- data ----------
+async function loadAll(){
+  const [{data:mem},{data:items},{data:asg},{data:rem}] = await Promise.all([
+    sb.from("members").select("*").eq("family_id",S.family.id).order("created_at"),
+    sb.from("items").select("*").eq("family_id",S.family.id),
+    sb.from("item_assignees").select("*"),
+    sb.from("reminders").select("*")
+  ]);
+  S.members=mem||[]; S.me=S.members.find(m=>m.user_id===S.user.id); S.items=items||[];
+  S.assignees={}; (asg||[]).forEach(a=>(S.assignees[a.item_id] ||= []).push(a.user_id));
+  S.reminders={}; (rem||[]).forEach(r=>(S.reminders[r.item_id] ||= []).push(r));
+  render();
+}
+let rtChan=null, reloadT=null;
+function subscribeRealtime(){
+  if(rtChan) sb.removeChannel(rtChan);
+  const again=()=>{ clearTimeout(reloadT); reloadT=setTimeout(loadAll,300); };
+  rtChan=sb.channel("fam").on("postgres_changes",{event:"*",schema:"public",table:"items",filter:`family_id=eq.${S.family.id}`},again)
+    .on("postgres_changes",{event:"*",schema:"public",table:"item_assignees"},again)
+    .on("postgres_changes",{event:"*",schema:"public",table:"reminders"},again).subscribe();
+}
+async function notifyChange(verb,item){ try{ await sb.functions.invoke("push",{body:{action:"change",verb,item_id:item.id,family_id:S.family.id,title:item.title}}); }catch(e){} }
+
+async function boot(){
+  const {data:{session}} = await sb.auth.getSession();
+  if(!session){ show("authView"); return; }
+  S.user=session.user;
+  const {data:mem}=await sb.from("members").select("family_id, families(*)").eq("user_id",S.user.id).limit(1);
+  if(!mem||!mem.length){ renderColors(); show("onboardView"); return; }
+  S.family=mem[0].families; show("appView");
+  await loadAll(); subscribeRealtime(); ensurePush(false);
+  const q=new URLSearchParams(location.search).get("item"); if(q){ history.replaceState(null,"",location.pathname); const it=S.items.find(i=>i.id===q); if(it) openDetails(it,new Date(it.start_at)); }
+}
+sb.auth.onAuthStateChange((ev)=>{ if(ev==="SIGNED_IN"||ev==="SIGNED_OUT") boot(); });
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden && S.family) loadAll(); });
+
+// ---------- render ----------
+function render(){
+  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.t===S.tab));
+  const isCal=S.tab==="cal";
+  ["prevBtn","nextBtn","calSeg","todayBtn","filterChips"].forEach(id=>$(id).classList.toggle("hidden",!isCal));
+  $("fab").classList.toggle("hidden",!canEdit()||S.tab==="settings"||S.tab==="family");
+  document.querySelectorAll("#calSeg button").forEach(b=>b.classList.toggle("on",b.dataset.v===S.view));
+  renderFilters();
+  if(S.tab==="cal") renderCal(); else if(S.tab==="tasks") renderTasks(); else if(S.tab==="family") renderFamily(); else renderSettings();
+}
+function renderFilters(){
+  const opts=[["all","כולם"],["me","שלי"]].concat(S.members.filter(m=>m.user_id!==S.user.id).map(m=>[m.user_id,"שלי + "+m.display_name]));
+  $("filterChips").innerHTML=opts.map(([v,l])=>`<button class="chip ${S.filter===v?"on":""}" data-f="${v}">${esc(l)}</button>`).join("");
+  $("filterChips").querySelectorAll("button").forEach(b=>b.onclick=()=>{S.filter=b.dataset.f;render();});
+}
+function setHeader(t,s){ $("hTitle").textContent=t; $("hSub").textContent=s||""; }
+
+function renderCal(){
+  const d=S.date;
+  if(S.view==="day"){
+    setHeader(d.toLocaleDateString("he-IL",{weekday:"long",day:"numeric",month:"long"}), hebDate(d));
+    const occ=occInRange(d,addDays(d,1));
+    const allday=occ.filter(o=>o.it.all_day), timed=occ.filter(o=>!o.it.all_day);
+    let h=`<div class="allday">${allday.map((o,i)=>`<div class="pill" data-k="a${i}" style="background:${itemColor(o.it)}">${o.it.kind==="task"?(o.it.done?"✔ ":"☐ "):""}${esc(o.it.title)}</div>`).join("")}</div>`;
+    const START=6; h+=`<div class="daygrid" id="dg">`;
+    for(let x=START;x<24;x++) h+=`<div class="hour" data-h="${x}"><span class="lbl">${String(x).padStart(2,"0")}:00</span></div>`;
+    // layout overlapping columns
+    const cols=[]; timed.forEach(o=>{ let c=0; while(cols[c] && cols[c]>o.start) c++; cols[c]=o.end>o.start?o.end:new Date(o.start.getTime()+30*6e4); o.col=c; });
+    const ncol=Math.max(1,cols.length);
+    timed.forEach((o,i)=>{
+      const top=Math.max(0,((o.start.getHours()+o.start.getMinutes()/60)-START)*56);
+      const endT=o.end>o.start?o.end:new Date(o.start.getTime()+30*6e4);
+      const hgt=Math.max(26,(endT-o.start)/36e5*56-2);
+      const w=`calc((100% - 52px) / ${ncol})`;
+      h+=`<div class="ev ${o.it.done?"done":""}" data-k="t${i}" style="top:${top}px;height:${hgt}px;background:${itemColor(o.it)};width:${w};right:calc(46px + ${w} * ${o.col});left:auto">
+        <b>${o.it.kind==="task"?(o.it.done?"✔ ":"☐ "):""}${esc(o.it.title)}</b><br><span style="opacity:.85">${hm(o.start)}${o.it.end_at?"–"+hm(o.end):""}${(S.reminders[o.it.id]||[]).length?" 🔔":""}</span></div>`;
+    });
+    if(sameDay(d,new Date())){ const n=new Date(); const t=((n.getHours()+n.getMinutes()/60)-START)*56; if(t>0) h+=`<div class="nowline" style="top:${t}px"></div>`; }
+    h+=`</div>`;
+    $("mainEl").innerHTML=h;
+    $("mainEl").querySelectorAll("[data-k]").forEach(el=>{ const k=el.dataset.k; const o=k[0]==="a"?allday[+k.slice(1)]:timed[+k.slice(1)]; el.onclick=e=>{e.stopPropagation();openDetails(o.it,o.start);}; });
+    $("mainEl").querySelectorAll(".hour").forEach(el=>el.onclick=()=>{ if(!canEdit()) return; const s=new Date(d); s.setHours(+el.dataset.h,0,0,0); openForm(null,s); });
+    if(sameDay(d,new Date())){ const n=new Date(); window.scrollTo({top:Math.max(0,(n.getHours()-START-1)*56)}); }
+  } else if(S.view==="week"){
+    const ws=addDays(d,-d.getDay()); const we=addDays(ws,7);
+    setHeader(`${ws.toLocaleDateString("he-IL",{day:"numeric",month:"short"})} – ${addDays(we,-1).toLocaleDateString("he-IL",{day:"numeric",month:"short"})}`, "");
+    const occ=occInRange(ws,we); let h=""; const refs=[];
+    for(let i=0;i<7;i++){ const day=addDays(ws,i); const list=occ.filter(o=>sameDay(o.start,day)||(o.it.all_day&&o.start<=day&&o.end>day));
+      h+=`<div class="card" ${sameDay(day,new Date())?'style="outline:2px solid var(--p)"':""}><div style="display:flex;justify-content:space-between;cursor:pointer" data-day="${i}"><b>${day.toLocaleDateString("he-IL",{weekday:"long",day:"numeric",month:"numeric"})}</b><span class="hdate">${hebDate(day)}</span></div>`;
+      h+= list.length? list.map(o=>{refs.push(o);return liHtml(o,refs.length-1);}).join("") : `<div class="muted" style="padding-top:6px">אין כלום</div>`;
+      h+=`</div>`; }
+    $("mainEl").innerHTML=h; bindLis(refs);
+    $("mainEl").querySelectorAll("[data-day]").forEach(el=>el.onclick=()=>{S.date=addDays(ws,+el.dataset.day);S.view="day";render();});
+  } else {
+    const ms=new Date(d.getFullYear(),d.getMonth(),1); const gs=addDays(ms,-ms.getDay()); const ge=addDays(gs,42);
+    setHeader(d.toLocaleDateString("he-IL",{month:"long",year:"numeric"}), "");
+    const occ=occInRange(gs,ge);
+    let h=`<div class="mgrid">${WD.map(w=>`<div class="wd">${w}</div>`).join("")}`;
+    for(let i=0;i<42;i++){ const day=addDays(gs,i); const list=occ.filter(o=>sameDay(o.start,day));
+      h+=`<div class="mcell ${day.getMonth()!==d.getMonth()?"out":""} ${sameDay(day,new Date())?"today":""}" data-i="${i}"><span class="n">${day.getDate()}</span><div class="dots">${list.slice(0,6).map(o=>`<i style="background:${itemColor(o.it)}"></i>`).join("")}</div></div>`; }
+    h+=`</div>`;
+    const sel=occ.filter(o=>sameDay(o.start,d)); const refs=sel;
+    h+=`<div class="card" style="margin-top:10px"><b>${d.toLocaleDateString("he-IL",{weekday:"long",day:"numeric",month:"long"})}</b> <span class="hdate">${hebDate(d)}</span>${sel.length?sel.map((o,i)=>liHtml(o,i)).join(""):'<div class="muted" style="padding-top:6px">אין כלום ביום הזה</div>'}</div>`;
+    $("mainEl").innerHTML=h; bindLis(refs);
+    $("mainEl").querySelectorAll(".mcell").forEach(el=>el.onclick=()=>{S.date=addDays(gs,+el.dataset.i);render();});
+  }
+}
+function liHtml(o,i){
+  const it=o.it, a=(S.assignees[it.id]||[]).map(u=>memberOf(u)?.display_name).filter(Boolean);
+  const showChk = it.kind==="task" && !it.recurrence;
+  return `<div class="li ${it.done?"done":""}" data-li="${i}">
+    ${showChk?`<button class="chk ${it.done?"on":""}" data-chk="${i}">${it.done?"✓":""}</button>`:`<div class="bar" style="background:${itemColor(it)}"></div>`}
+    <div class="main"><div class="t">${esc(it.title)}</div><div class="muted">${it.all_day?"כל היום":hm(o.start)+(it.end_at?"–"+hm(o.end):"")}${a.length?" · "+esc(a.join(", ")):""}${(S.reminders[it.id]||[]).length?" · 🔔":""}${it.recurrence?" · 🔁":""}</div></div></div>`;
+}
+function bindLis(refs){
+  $("mainEl").querySelectorAll("[data-li]").forEach(el=>el.onclick=()=>{const o=refs[+el.dataset.li];openDetails(o.it,o.start);});
+  $("mainEl").querySelectorAll("[data-chk]").forEach(el=>el.onclick=e=>{e.stopPropagation();toggleDone(refs[+el.dataset.chk].it);});
+}
+
+function renderTasks(){
+  setHeader("משימות","");
+  const tasks=S.items.filter(i=>i.kind==="task");
+  const today=startOfDay(new Date()), tmr=addDays(today,1), wk=addDays(today,7);
+  const open=tasks.filter(t=>!t.done && !t.recurrence).sort((a,b)=>new Date(a.start_at)-new Date(b.start_at));
+  const groups=[["באיחור",t=>new Date(t.start_at)<today],["היום",t=>{const s=new Date(t.start_at);return s>=today&&s<tmr;}],["השבוע",t=>{const s=new Date(t.start_at);return s>=tmr&&s<wk;}],["בהמשך",t=>new Date(t.start_at)>=wk]];
+  let h="", refs=[];
+  groups.forEach(([name,fn])=>{ const l=open.filter(fn); if(!l.length) return; h+=`<div class="card"><b>${name}</b>${l.map(t=>{refs.push({it:t,start:new Date(t.start_at),end:new Date(t.end_at||t.start_at)});return liHtml(refs[refs.length-1],refs.length-1).replace(/(class="muted">)/,`$1${new Date(t.start_at).toLocaleDateString("he-IL",{day:"numeric",month:"numeric"})} `);}).join("")}</div>`; });
+  const rec=tasks.filter(t=>t.recurrence); if(rec.length){ h+=`<div class="card"><b>משימות קבועות 🔁</b>${rec.map(t=>{refs.push({it:t,start:new Date(t.start_at),end:new Date(t.start_at)});return liHtml(refs[refs.length-1],refs.length-1);}).join("")}</div>`; }
+  const done=tasks.filter(t=>t.done).sort((a,b)=>new Date(b.done_at)-new Date(a.done_at)).slice(0,15);
+  if(done.length){ h+=`<div class="card"><b>בוצעו לאחרונה</b>${done.map(t=>{refs.push({it:t,start:new Date(t.start_at),end:new Date(t.start_at)});return liHtml(refs[refs.length-1],refs.length-1);}).join("")}</div>`; }
+  if(!h) h=`<div class="card muted">אין משימות פתוחות 🎉<br>לוחצים על + כדי להוסיף משימה.</div>`;
+  $("mainEl").innerHTML=h; bindLis(refs);
+}
+
+function renderFamily(){
+  setHeader(S.family.name,"בני המשפחה בלוח");
+  const roleName={admin:"מנהל/ת",member:"בן/בת משפחה",child:"ילד/ה",viewer:"צופה"};
+  const isAdmin=S.me?.role==="admin";
+  let h=`<div class="card">${S.members.map(m=>`<div class="li" style="cursor:default"><span class="dot" style="background:${m.color};width:16px;height:16px"></span><div class="main"><div class="t">${esc(m.display_name)}${m.user_id===S.user.id?" (אני)":""}</div><div class="muted">${roleName[m.role]}</div></div>
+    ${isAdmin&&m.user_id!==S.user.id?`<select data-role="${m.user_id}" style="width:auto">${Object.entries(roleName).map(([k,v])=>`<option value="${k}" ${k===m.role?"selected":""}>${v}</option>`).join("")}</select>`:""}</div>`).join("")}</div>`;
+  if(isAdmin){
+    const link=`${location.origin}${location.pathname}?code=${S.family.invite_code}`;
+    const msg=`הצטרפו ללוח המשפחתי שלנו "${S.family.name}" 📅\n1. פותחים את הקישור: ${link}\n2. נרשמים עם אימייל וסיסמה\n3. מכניסים את קוד ההזמנה: ${S.family.invite_code}`;
+    h+=`<div class="card"><b>הזמנת בן/בת משפחה</b><p class="muted">קוד ההזמנה של הלוח:</p><div style="font-size:30px;font-weight:800;letter-spacing:6px;text-align:center;direction:ltr">${S.family.invite_code}</div>
+      <a class="btn" style="display:block;text-align:center;text-decoration:none;margin-top:10px;background:#25d366" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank">שליחה בוואטסאפ</a>
+      <p class="muted">מי שמצטרף מקבל תפקיד "מנהל/ת" אם הוא אחד משני הראשונים, אחרת "בן/בת משפחה". אפשר לשנות כאן.</p></div>`;
+  }
+  $("mainEl").innerHTML=h;
+  $("mainEl").querySelectorAll("[data-role]").forEach(s=>s.onchange=async()=>{ const {error}=await sb.from("members").update({role:s.value}).eq("family_id",S.family.id).eq("user_id",s.dataset.role); toast(error?error.message:"התפקיד עודכן"); loadAll(); });
+}
+
+function isIOS(){ return /iphone|ipad|ipod/i.test(navigator.userAgent); }
+function isStandalone(){ return window.matchMedia("(display-mode: standalone)").matches || navigator.standalone; }
+async function renderSettings(){
+  setHeader("הגדרות","");
+  const perm = ("Notification" in window)? Notification.permission : "unsupported";
+  let sub=null; try{ const reg=await navigator.serviceWorker?.getRegistration(); sub=await reg?.pushManager?.getSubscription(); }catch(e){}
+  let h=`<div class="card"><b>🔔 התראות במכשיר הזה</b>`;
+  if(isIOS() && !isStandalone()){
+    h+=`<div class="warn">באייפון התראות עובדות רק אחרי שמוסיפים את האפליקציה למסך הבית:<br>1. לוחצים על כפתור השיתוף <b>⬆️</b> בספארי<br>2. בוחרים <b>"הוספה למסך הבית"</b><br>3. פותחים את האפליקציה מהאייקון החדש ונכנסים לכאן שוב</div>`;
+  } else if(perm==="unsupported"){
+    h+=`<p class="muted">הדפדפן הזה לא תומך בהתראות. נסו בכרום (אנדרואיד) או בספארי מהמסך הבית (אייפון).</p>`;
+  } else {
+    h+=`<p class="muted">מצב: ${sub&&perm==="granted"?"✅ פעיל":perm==="denied"?"❌ חסום בהגדרות הטלפון":"כבוי"}</p>`;
+    h+=`<button class="btn" id="pushOn">${sub?"רענון ההתראות":"הפעלת התראות"}</button>`;
+    if(sub) h+=`<button class="btn sec" id="pushTest" style="margin-top:8px">שליחת התראת בדיקה</button>`;
+    if(perm==="denied") h+=`<p class="muted">כדי לבטל חסימה: הגדרות הטלפון ← התראות ← הלוח שלנו.</p>`;
+  }
+  h+=`<p class="muted" style="margin-top:10px">צריך להפעיל התראות בכל טלפון בנפרד (גם אצל לירון).</p></div>`;
+  h+=`<div class="card"><b>👤 הפרופיל שלי</b><label>שם</label><input id="sName" value="${esc(S.me?.display_name)}"><label>צבע</label><div class="chips" id="sColors">${COLORS.map(c=>`<button class="chip" data-c="${c}" style="background:${c};width:34px;height:34px;padding:0;${c===S.me?.color?"outline:3px solid var(--tx);":""}"></button>`).join("")}</div>
+    <button class="btn sec" id="sSave" style="margin-top:12px">שמירה</button></div>`;
+  h+=`<div class="card"><div class="muted">מחובר/ת כ: ${esc(S.user.email)}</div><button class="btn sec" id="sOut" style="margin-top:10px">התנתקות</button></div>`;
+  $("mainEl").innerHTML=h;
+  $("pushOn") && ($("pushOn").onclick=()=>ensurePush(true));
+  $("pushTest") && ($("pushTest").onclick=async()=>{ const {data,error}=await sb.functions.invoke("push",{body:{action:"test"}}); toast(error?"שגיאה בשליחה":`נשלחה בדיקה ל-${data.sent} מכשירים`); });
+  let col=S.me?.color;
+  $("sColors").querySelectorAll("button").forEach(b=>b.onclick=()=>{col=b.dataset.c;$("sColors").querySelectorAll("button").forEach(x=>x.style.outline=x===b?"3px solid var(--tx)":"none");});
+  $("sSave").onclick=async()=>{ const {error}=await sb.from("members").update({display_name:$("sName").value.trim()||S.me.display_name,color:col}).eq("family_id",S.family.id).eq("user_id",S.user.id); toast(error?error.message:"נשמר"); loadAll(); };
+  $("sOut").onclick=async()=>{ await sb.auth.signOut(); };
+}
+
+// ---------- push ----------
+function b64ToU8(b){ const p="=".repeat((4-b.length%4)%4); const s=atob((b+p).replace(/-/g,"+").replace(/_/g,"/")); return Uint8Array.from(s,c=>c.charCodeAt(0)); }
+async function ensurePush(interactive){
+  if(!("serviceWorker" in navigator) || !("PushManager" in window)) { if(interactive) toast("הדפדפן לא תומך בהתראות"); return; }
+  try{
+    const reg=await navigator.serviceWorker.register("sw.js"); await navigator.serviceWorker.ready;
+    if(Notification.permission!=="granted"){ if(!interactive) return; const p=await Notification.requestPermission(); if(p!=="granted"){ toast("ההתראות לא אושרו"); return render(); } }
+    let sub=await reg.pushManager.getSubscription();
+    if(!sub) sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64ToU8(VAPID)});
+    const j=sub.toJSON();
+    const {error}=await sb.from("push_subscriptions").upsert({user_id:S.user.id,endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth,user_agent:navigator.userAgent.slice(0,200)},{onConflict:"endpoint"});
+    if(error) throw error;
+    if(interactive){ toast("ההתראות הופעלו ✅"); render(); }
+  }catch(e){ if(interactive) toast("שגיאה בהפעלת התראות: "+e.message,4000); console.error(e); }
+}
+if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
+
+// ---------- details ----------
+function openModal(html){ $("sheet").innerHTML=html; $("modal").classList.remove("hidden"); }
+function closeModal(){ $("modal").classList.add("hidden"); }
+$("modal").onclick=e=>{ if(e.target.id==="modal") closeModal(); };
+
+function openDetails(it, occStart){
+  const a=(S.assignees[it.id]||[]).map(u=>memberOf(u)).filter(Boolean);
+  const rem=(S.reminders[it.id]||[]).map(r=>REM_OPTS.find(o=>o[0]===r.minutes_before)?.[1]||`${r.minutes_before} דק׳ לפני`);
+  const creator=memberOf(it.created_by)?.display_name, updater=memberOf(it.updated_by)?.display_name;
+  const st=occStart||new Date(it.start_at); const en=it.end_at? new Date(st.getTime()+(new Date(it.end_at)-new Date(it.start_at))):null;
+  const assignedToMe=(S.assignees[it.id]||[]).includes(S.user.id);
+  let h=`<h2>${it.kind==="task"?"✅ ":"📌 "}${esc(it.title)}</h2>
+   <div class="muted">${st.toLocaleDateString("he-IL",{weekday:"long",day:"numeric",month:"long"})} · ${it.all_day?"כל היום":hm(st)+(en?"–"+hm(en):"")}</div>
+   <div class="card" style="margin-top:12px">
+   <div><b>משויך ל:</b> ${a.length?a.map(m=>`<span class="dot" style="background:${m.color}"></span> ${esc(m.display_name)}`).join(" , "):"כל המשפחה"}</div>
+   ${it.category?`<div style="margin-top:6px"><b>קטגוריה:</b> ${esc(it.category)}</div>`:""}
+   ${it.location?`<div style="margin-top:6px"><b>מיקום:</b> ${esc(it.location)}</div>`:""}
+   ${it.recurrence?`<div style="margin-top:6px"><b>חוזר:</b> ${REC_OPTS.find(r=>r[0]===it.recurrence)[1]}${it.recurrence_until?" עד "+new Date(it.recurrence_until).toLocaleDateString("he-IL"):""}</div>`:""}
+   <div style="margin-top:6px"><b>תזכורות:</b> ${rem.length?rem.join(", "):"ללא"}</div>
+   ${it.notes?`<div style="margin-top:6px;white-space:pre-wrap">${esc(it.notes)}</div>`:""}
+   ${it.done?`<div style="margin-top:6px;color:var(--ok)"><b>בוצע</b> ע״י ${esc(memberOf(it.done_by)?.display_name||"")}</div>`:""}
+   <div class="muted" style="margin-top:8px">נוצר ע״י ${esc(creator||"")}${updater&&it.updated_by!==it.created_by?` · עודכן לאחרונה ע״י ${esc(updater)}`:""}</div>
+   </div>
+   <div style="display:grid;gap:8px">`;
+  if(it.kind==="task"&&!it.recurrence) h+=`<button class="btn" id="dDone" style="background:${it.done?"var(--mut)":"var(--ok)"}">${it.done?"החזרה למשימה פתוחה":"✓ בוצע"}</button>`;
+  if(!assignedToMe && canEdit()) h+=`<button class="btn sec" id="dTake">🙋 אני לוקח/ת את זה</button>`;
+  h+=`<button class="btn sec" id="dSnooze">⏰ תזכירו לי שוב בעוד 10 דק׳</button>`;
+  if(canEdit()) h+=`<div class="row"><button class="btn sec" id="dEdit">עריכה</button><button class="btn bad" id="dDel">מחיקה</button></div>`;
+  h+=`<button class="btn sec" id="dClose">סגירה</button></div>`;
+  openModal(h);
+  $("dClose").onclick=closeModal;
+  $("dDone") && ($("dDone").onclick=async()=>{ await toggleDone(it); closeModal(); });
+  $("dTake") && ($("dTake").onclick=async()=>{ await sb.from("item_assignees").delete().eq("item_id",it.id); await sb.from("item_assignees").insert({item_id:it.id,user_id:S.user.id}); await sb.from("items").update({updated_by:S.user.id,updated_at:new Date().toISOString()}).eq("id",it.id); notifyChange("take",it); toast("עכשיו זה שלך"); closeModal(); loadAll(); });
+  $("dSnooze").onclick=async()=>{ const {error}=await sb.from("snoozes").insert({item_id:it.id,fire_at:new Date(Date.now()+10*6e4).toISOString()}); toast(error?error.message:"אזכיר לך בעוד 10 דקות"); closeModal(); };
+  $("dEdit") && ($("dEdit").onclick=()=>openForm(it));
+  $("dDel") && ($("dDel").onclick=async()=>{ if(!confirm(it.recurrence?"למחוק את כל הסדרה החוזרת?":"למחוק?")) return; await notifyChange("delete",it); const {error}=await sb.from("items").delete().eq("id",it.id); toast(error?error.message:"נמחק"); closeModal(); loadAll(); });
+}
+async function toggleDone(it){
+  const nd=!it.done;
+  const {error}=await sb.from("items").update({done:nd,done_by:nd?S.user.id:null,done_at:nd?new Date().toISOString():null,updated_by:S.user.id}).eq("id",it.id);
+  if(error) return toast(error.message);
+  it.done=nd; render(); if(nd){ toast("כל הכבוד! ✓"); notifyChange("done",it); }
+}
+
+// ---------- form ----------
+function openForm(it, presetStart){
+  const isNew=!it;
+  const st= it? new Date(it.start_at) : (presetStart || (()=>{const x=new Date(S.date); const n=new Date(); x.setHours(n.getHours()+1,0,0,0); return x;})());
+  const en= it?.end_at? new Date(it.end_at) : new Date(st.getTime()+60*6e4);
+  const asg= it? (S.assignees[it.id]||[]) : [S.user.id];
+  const rems= it? (S.reminders[it.id]||[]) : [{minutes_before:15,notify:null}];
+  const notifyMode = !rems.length? "assignees" : (rems[0].notify && rems[0].notify.length===1 && rems[0].notify[0]===S.user.id ? "me" : (rems[0].notify && rems[0].notify.length? "all" : "assignees"));
+  let kind=it?.kind||"event";
+  const h=`<h2>${isNew?"הוספה חדשה":"עריכה"}</h2>
+   <div class="seg" id="fKind"><button data-k="event">📌 אירוע</button><button data-k="task">✅ משימה</button></div>
+   <label>כותרת</label><input id="fTitle" value="${esc(it?.title||"")}" placeholder="מה צריך לקרות?">
+   <div class="row"><div><label>תאריך</label><input id="fDate" type="date" value="${ymd(st)}"></div>
+     <div style="flex:0 0 auto;display:flex;align-items:flex-end;gap:6px;padding-bottom:10px"><input type="checkbox" id="fAll" style="width:22px;height:22px" ${it?.all_day?"checked":""}><span>כל היום</span></div></div>
+   <div class="row" id="fTimes"><div><label>משעה</label><input id="fStart" type="time" value="${hmInput(st)}"></div><div><label>עד שעה</label><input id="fEnd" type="time" value="${it&&!it.end_at?"":hmInput(en)}"></div></div>
+   <label>משויך ל (בלי בחירה = כל המשפחה)</label><div class="chips" id="fAsg">${S.members.map(m=>`<button class="chip ${asg.includes(m.user_id)?"on":""}" data-u="${m.user_id}"><span class="dot" style="background:${m.color}"></span> ${esc(m.display_name)}</button>`).join("")}</div>
+   <div id="fConflict"></div>
+   <label>🔔 תזכורות (עד 3)</label><div id="fRems"></div><button class="chip" id="fAddRem">+ תזכורת</button>
+   <label>מי יקבל את התזכורת?</label>
+   <select id="fNotify"><option value="all" ${notifyMode==="all"?"selected":""}>כולם בלוח</option><option value="assignees" ${notifyMode==="assignees"?"selected":""}>המשויכים בלבד</option><option value="me" ${notifyMode==="me"?"selected":""}>רק אני</option></select>
+   <label>חזרה</label><div class="row"><select id="fRec">${REC_OPTS.map(([v,l])=>`<option value="${v}" ${(it?.recurrence||"")===v?"selected":""}>${l}</option>`).join("")}</select><input id="fUntil" type="date" value="${it?.recurrence_until||""}" title="עד תאריך"></div>
+   <label>קטגוריה</label><select id="fCat"><option value="">—</option>${CATS.map(c=>`<option ${it?.category===c?"selected":""}>${c}</option>`).join("")}</select>
+   <label>מיקום</label><input id="fLoc" value="${esc(it?.location||"")}">
+   <label>הערות</label><textarea id="fNotes" rows="2">${esc(it?.notes||"")}</textarea>
+   <div id="fErr" class="err"></div>
+   <div class="row" style="margin-top:14px"><button class="btn" id="fSave">שמירה</button><button class="btn sec" id="fCancel">ביטול</button></div>`;
+  openModal(h);
+  const setKind=k=>{kind=k;$("fKind").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.k===k));};
+  setKind(kind); $("fKind").querySelectorAll("button").forEach(b=>b.onclick=()=>setKind(b.dataset.k));
+  const syncAll=()=>$("fTimes").classList.toggle("hidden",$("fAll").checked); $("fAll").onchange=syncAll; syncAll();
+  $("fUntil").classList.toggle("hidden",!$("fRec").value); $("fRec").onchange=()=>$("fUntil").classList.toggle("hidden",!$("fRec").value);
+  $("fAsg").querySelectorAll("button").forEach(b=>b.onclick=()=>{b.classList.toggle("on");checkConflict();});
+  let remList=rems.map(r=>r.minutes_before);
+  const drawRems=()=>{ $("fRems").innerHTML=remList.map((m,i)=>`<div class="rem-row"><select data-ri="${i}">${REM_OPTS.map(([v,l])=>`<option value="${v}" ${v===m?"selected":""}>${l}</option>`).join("")}</select><button class="chip" data-rx="${i}">✕</button></div>`).join("");
+    $("fRems").querySelectorAll("select").forEach(s=>s.onchange=()=>remList[+s.dataset.ri]=+s.value);
+    $("fRems").querySelectorAll("[data-rx]").forEach(b=>b.onclick=()=>{remList.splice(+b.dataset.rx,1);drawRems();});
+    $("fAddRem").classList.toggle("hidden",remList.length>=3); };
+  drawRems(); $("fAddRem").onclick=()=>{ remList.push(30); drawRems(); };
+  const readTimes=()=>{ const d=$("fDate").value; if(!d) return null; const all=$("fAll").checked;
+    const s=new Date(`${d}T${all?"00:00":($("fStart").value||"09:00")}`);
+    let e=null; if(all) e=addDays(s,1); else if($("fEnd").value){ e=new Date(`${d}T${$("fEnd").value}`); if(e<=s) e=null; }
+    return {s,e,all}; };
+  const checkConflict=()=>{ const t=readTimes(); if(!t||t.all){ $("fConflict").innerHTML=""; return; }
+    const who=[...$("fAsg").querySelectorAll(".on")].map(b=>b.dataset.u); const e=t.e||new Date(t.s.getTime()+30*6e4);
+    const clash=S.items.filter(x=>x.id!==it?.id && !x.all_day).flatMap(x=>occurrences(x,t.s,e)).filter(o=>{ const a=S.assignees[o.it.id]||[]; const oe=o.end>o.start?o.end:new Date(o.start.getTime()+30*6e4); return o.start<e && oe>t.s && (who.length===0||a.length===0||a.some(u=>who.includes(u))); });
+    $("fConflict").innerHTML= clash.length? `<div class="warn">⚠️ באותה שעה כבר יש: ${clash.map(c=>esc(c.it.title)).join(", ")}</div>` : ""; };
+  ["fDate","fStart","fEnd","fAll"].forEach(id=>$(id).addEventListener("change",checkConflict)); checkConflict();
+  $("fCancel").onclick=closeModal;
+  $("fSave").onclick=async()=>{
+    const title=$("fTitle").value.trim(); if(!title) return $("fErr").textContent="חסרה כותרת";
+    const t=readTimes(); if(!t) return $("fErr").textContent="חסר תאריך";
+    $("fSave").disabled=true;
+    const rec=$("fRec").value||null;
+    const row={ family_id:S.family.id, kind, title, start_at:t.s.toISOString(), end_at:t.e?t.e.toISOString():null, all_day:t.all, category:$("fCat").value||null, location:$("fLoc").value.trim()||null, notes:$("fNotes").value.trim()||null, recurrence:rec, recurrence_until: rec&&$("fUntil").value? $("fUntil").value : null, updated_by:S.user.id, updated_at:new Date().toISOString() };
+    let id=it?.id, error;
+    if(isNew){ const r=await sb.from("items").insert(row).select("id").single(); error=r.error; id=r.data?.id; }
+    else { ({error}=await sb.from("items").update(row).eq("id",id)); }
+    if(error){ $("fSave").disabled=false; return $("fErr").textContent=error.message; }
+    const who=[...$("fAsg").querySelectorAll(".on")].map(b=>b.dataset.u);
+    await sb.from("item_assignees").delete().eq("item_id",id);
+    if(who.length) await sb.from("item_assignees").insert(who.map(u=>({item_id:id,user_id:u})));
+    const nm=$("fNotify").value; const notify = nm==="me"?[S.user.id] : nm==="all"? S.members.map(m=>m.user_id) : null;
+    await sb.from("reminders").delete().eq("item_id",id);
+    const uniq=[...new Set(remList)];
+    if(uniq.length){ const {error:re}=await sb.from("reminders").insert(uniq.map(m=>({item_id:id,minutes_before:m,notify}))); if(re) toast(re.message); }
+    closeModal(); toast("נשמר ✓"); S.date=startOfDay(t.s); if(S.tab==="cal"&&S.view!=="month") S.view="day";
+    await loadAll(); notifyChange(isNew?"add":"edit",{id,title});
+  };
+}
+
+// ---------- nav ----------
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;window.scrollTo(0,0);render();});
+document.querySelectorAll("#calSeg button").forEach(b=>b.onclick=()=>{S.view=b.dataset.v;render();});
+const shift=dir=>{ if(S.view==="day") S.date=addDays(S.date,dir); else if(S.view==="week") S.date=addDays(S.date,7*dir); else { const d=new Date(S.date); d.setDate(1); d.setMonth(d.getMonth()+dir); S.date=d; } render(); };
+$("prevBtn").onclick=()=>shift(-1); $("nextBtn").onclick=()=>shift(1);
+$("todayBtn").onclick=()=>{S.date=startOfDay(new Date());render();};
+$("fab").onclick=()=>openForm(null);
+// swipe between days
+let tx=null; $("mainEl").addEventListener("touchstart",e=>tx=e.touches[0].clientX,{passive:true});
+$("mainEl").addEventListener("touchend",e=>{ if(tx===null||S.tab!=="cal") return; const dx=e.changedTouches[0].clientX-tx; if(Math.abs(dx)>80) shift(dx>0?1:-1); tx=null; });
+setInterval(()=>{ if(S.tab==="cal"&&S.view==="day"&&$("modal").classList.contains("hidden")) renderCal(); },60000);
+// prefill invite code from link
+const pre=new URLSearchParams(location.search).get("code"); if(pre){ $("oCode").value=pre; }
+
+boot();
+</script>
+</body>
+</html>
