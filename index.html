@@ -140,13 +140,14 @@ h1{text-align:center;margin:6px 0 4px}
       <div class="chips" id="filterChips" style="flex:1"></div>
       <button class="chip" id="todayBtn">היום</button>
     </div>
-    <div class="seg" id="calSeg"><button data-v="day" class="on">יום</button><button data-v="week">שבוע</button><button data-v="month">חודש</button></div>
+    <div class="seg" id="calSeg"><button data-v="day">יום</button><button data-v="week" class="on">שבוע</button><button data-v="month">חודש</button></div>
   </header>
   <main id="mainEl"></main>
   <button class="fab" id="fab">+</button>
   <nav>
     <button data-t="cal" class="on"><span>📅</span>לוח</button>
     <button data-t="tasks"><span>✅</span>משימות</button>
+    <button data-t="lists"><span>🛒</span>רשימות</button>
     <button data-t="family"><span>👨‍👩‍👧</span>משפחה</button>
     <button data-t="settings"><span>⚙️</span>הגדרות</button>
   </nav>
@@ -168,7 +169,7 @@ const REM_OPTS = [[0,"בזמן"],[5,"5 דק׳ לפני"],[10,"10 דק׳ לפני
 const REC_OPTS = [["","ללא חזרה"],["daily","כל יום"],["weekly","כל שבוע"],["monthly","כל חודש"],["yearly","כל שנה"]];
 const WD = ["א׳","ב׳","ג׳","ד׳","ה׳","ו׳","ש׳"];
 
-const S = { user:null, family:null, members:[], me:null, items:[], assignees:{}, reminders:{}, tab:"cal", view:"day", date:startOfDay(new Date()), filter:"all" };
+const S = { user:null, family:null, members:[], me:null, items:[], assignees:{}, reminders:{}, tab:"cal", view:"week", listTab:"shopping", listWeek:null, lists:[], date:startOfDay(new Date()), filter:"all" };
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
@@ -182,6 +183,8 @@ function hmInput(d){ return `${String(d.getHours()).padStart(2,"0")}:${String(d.
 function hebDate(d){ try { return new Intl.DateTimeFormat("he-u-ca-hebrew",{day:"numeric",month:"long"}).format(d); } catch(e){ return ""; } }
 function memberOf(uid){ return S.members.find(m=>m.user_id===uid); }
 function itemColor(it){ const a=S.assignees[it.id]||[]; if(a.length===1){ return memberOf(a[0])?.color||FAMILY_COLOR; } return FAMILY_COLOR; }
+function coupleIds(){ const a=S.members.filter(m=>m.role==="admin").map(m=>m.user_id); return (a.length?a:S.members.slice(0,2).map(m=>m.user_id)).slice(0,2); }
+function canEditLists(){ return S.me && (S.me.role==="admin" || (S.family.list_editors==="members" && S.me.role==="member")); }
 function canEdit(){ return S.me && ["admin","member"].includes(S.me.role); }
 
 // ---------- recurrence ----------
@@ -242,7 +245,9 @@ function subscribeRealtime(){
   const again=()=>{ clearTimeout(reloadT); reloadT=setTimeout(loadAll,300); };
   rtChan=sb.channel("fam").on("postgres_changes",{event:"*",schema:"public",table:"items",filter:`family_id=eq.${S.family.id}`},again)
     .on("postgres_changes",{event:"*",schema:"public",table:"item_assignees"},again)
-    .on("postgres_changes",{event:"*",schema:"public",table:"reminders"},again).subscribe();
+    .on("postgres_changes",{event:"*",schema:"public",table:"reminders"},again)
+    .on("postgres_changes",{event:"*",schema:"public",table:"list_items",filter:`family_id=eq.${S.family.id}`},()=>{ clearTimeout(S._lt); S._lt=setTimeout(loadLists,300); })
+    .on("postgres_changes",{event:"UPDATE",schema:"public",table:"families",filter:`id=eq.${S.family.id}`},p=>{ S.family={...S.family,...p.new}; render(); }).subscribe();
 }
 async function notifyChange(verb,item){ try{ await sb.functions.invoke("push",{body:{action:"change",verb,item_id:item.id,family_id:S.family.id,title:item.title}}); }catch(e){} }
 
@@ -253,7 +258,7 @@ async function boot(){
   const {data:mem}=await sb.from("members").select("family_id, families(*)").eq("user_id",S.user.id).limit(1);
   if(!mem||!mem.length){ renderColors(); show("onboardView"); return; }
   S.family=mem[0].families; show("appView");
-  await loadAll(); subscribeRealtime(); ensurePush(false);
+  await loadAll(); await sb.rpc("rollover_lists"); await loadLists(); subscribeRealtime(); ensurePush(false);
   const q=new URLSearchParams(location.search).get("item"); if(q){ history.replaceState(null,"",location.pathname); const it=S.items.find(i=>i.id===q); if(it) openDetails(it,new Date(it.start_at)); }
 }
 sb.auth.onAuthStateChange((ev)=>{ if(ev==="SIGNED_IN"||ev==="SIGNED_OUT") boot(); });
@@ -263,11 +268,12 @@ document.addEventListener("visibilitychange",()=>{ if(!document.hidden && S.fami
 function render(){
   document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.t===S.tab));
   const isCal=S.tab==="cal";
-  ["prevBtn","nextBtn","calSeg","todayBtn","filterChips"].forEach(id=>$(id).classList.toggle("hidden",!isCal));
-  $("fab").classList.toggle("hidden",!canEdit()||S.tab==="settings"||S.tab==="family");
+  ["calSeg","todayBtn","filterChips"].forEach(id=>$(id).classList.toggle("hidden",!isCal));
+  ["prevBtn","nextBtn"].forEach(id=>$(id).classList.toggle("hidden",!(isCal||S.tab==="lists")));
+  $("fab").classList.toggle("hidden",!canEdit()||["settings","family","lists"].includes(S.tab));
   document.querySelectorAll("#calSeg button").forEach(b=>b.classList.toggle("on",b.dataset.v===S.view));
   renderFilters();
-  if(S.tab==="cal") renderCal(); else if(S.tab==="tasks") renderTasks(); else if(S.tab==="family") renderFamily(); else renderSettings();
+  if(S.tab==="cal") renderCal(); else if(S.tab==="tasks") renderTasks(); else if(S.tab==="lists") renderLists(); else if(S.tab==="family") renderFamily(); else renderSettings();
 }
 function renderFilters(){
   const opts=[["all","כולם"],["me","שלי"]].concat(S.members.filter(m=>m.user_id!==S.user.id).map(m=>[m.user_id,"שלי + "+m.display_name]));
@@ -360,6 +366,7 @@ function renderFamily(){
   let h=`<div class="card">${S.members.map(m=>`<div class="li" style="cursor:default"><span class="dot" style="background:${m.color};width:16px;height:16px"></span><div class="main"><div class="t">${esc(m.display_name)}${m.user_id===S.user.id?" (אני)":""}</div><div class="muted">${roleName[m.role]}</div></div>
     ${isAdmin&&m.user_id!==S.user.id?`<select data-role="${m.user_id}" style="width:auto">${Object.entries(roleName).map(([k,v])=>`<option value="${k}" ${k===m.role?"selected":""}>${v}</option>`).join("")}</select>`:""}</div>`).join("")}</div>`;
   if(isAdmin){
+    h+=`<div class="card"><b>🛒 מי יכול לערוך את הרשימות?</b><select id="famLE" style="margin-top:8px"><option value="admins" ${S.family.list_editors!=="members"?"selected":""}>רק המנהלים (יהל ולירון)</option><option value="members" ${S.family.list_editors==="members"?"selected":""}>גם בני משפחה</option></select><p class="muted">ילדים וצופים תמיד רואים בלבד.</p></div>`;
     const link=`${location.origin}${location.pathname}?code=${S.family.invite_code}`;
     const msg=`הצטרפו ללוח המשפחתי שלנו "${S.family.name}" 📅\n1. פותחים את הקישור: ${link}\n2. נרשמים עם אימייל וסיסמה\n3. מכניסים את קוד ההזמנה: ${S.family.invite_code}`;
     h+=`<div class="card"><b>הזמנת בן/בת משפחה</b><p class="muted">קוד ההזמנה של הלוח:</p><div style="font-size:30px;font-weight:800;letter-spacing:6px;text-align:center;direction:ltr">${S.family.invite_code}</div>
@@ -367,6 +374,7 @@ function renderFamily(){
       <p class="muted">מי שמצטרף מקבל תפקיד "מנהל/ת" אם הוא אחד משני הראשונים, אחרת "בן/בת משפחה". אפשר לשנות כאן.</p></div>`;
   }
   $("mainEl").innerHTML=h;
+  $("famLE") && ($("famLE").onchange=async()=>{ const {error}=await sb.from("families").update({list_editors:$("famLE").value}).eq("id",S.family.id); if(!error) S.family.list_editors=$("famLE").value; toast(error?error.message:"נשמר"); });
   $("mainEl").querySelectorAll("[data-role]").forEach(s=>s.onchange=async()=>{ const {error}=await sb.from("members").update({role:s.value}).eq("family_id",S.family.id).eq("user_id",s.dataset.role); toast(error?error.message:"התפקיד עודכן"); loadAll(); });
 }
 
@@ -393,7 +401,7 @@ async function renderSettings(){
   h+=`<div class="card"><div class="muted">מחובר/ת כ: ${esc(S.user.email)}</div><button class="btn sec" id="sOut" style="margin-top:10px">התנתקות</button></div>`;
   $("mainEl").innerHTML=h;
   $("pushOn") && ($("pushOn").onclick=()=>ensurePush(true));
-  $("pushTest") && ($("pushTest").onclick=async()=>{ const {data,error}=await sb.functions.invoke("push",{body:{action:"test"}}); toast(error?"שגיאה בשליחה":`נשלחה בדיקה ל-${data.sent} מכשירים`); });
+  $("pushTest") && ($("pushTest").onclick=async()=>{ $("pushTest").disabled=true; setTimeout(()=>$("pushTest")&&($("pushTest").disabled=false),8000); const {data,error}=await sb.functions.invoke("push",{body:{action:"test"}}); toast(error?"שגיאה בשליחה":`נשלחה בדיקה ל-${data.sent} מכשירים`); });
   let col=S.me?.color;
   $("sColors").querySelectorAll("button").forEach(b=>b.onclick=()=>{col=b.dataset.c;$("sColors").querySelectorAll("button").forEach(x=>x.style.outline=x===b?"3px solid var(--tx)":"none");});
   $("sSave").onclick=async()=>{ const {error}=await sb.from("members").update({display_name:$("sName").value.trim()||S.me.display_name,color:col}).eq("family_id",S.family.id).eq("user_id",S.user.id); toast(error?error.message:"נשמר"); loadAll(); };
@@ -412,6 +420,7 @@ async function ensurePush(interactive){
     const j=sub.toJSON();
     const {error}=await sb.from("push_subscriptions").upsert({user_id:S.user.id,endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth,user_agent:navigator.userAgent.slice(0,200)},{onConflict:"endpoint"});
     if(error) throw error;
+    await sb.from("push_subscriptions").delete().eq("user_id",S.user.id).eq("user_agent",navigator.userAgent.slice(0,200)).neq("endpoint",j.endpoint);
     if(interactive){ toast("ההתראות הופעלו ✅"); render(); }
   }catch(e){ if(interactive) toast("שגיאה בהפעלת התראות: "+e.message,4000); console.error(e); }
 }
@@ -466,7 +475,7 @@ function openForm(it, presetStart){
   const isNew=!it;
   const st= it? new Date(it.start_at) : (presetStart || (()=>{const x=new Date(S.date); const n=new Date(); x.setHours(n.getHours()+1,0,0,0); return x;})());
   const en= it?.end_at? new Date(it.end_at) : new Date(st.getTime()+60*6e4);
-  const asg= it? (S.assignees[it.id]||[]) : [S.user.id];
+  const asg= it? (S.assignees[it.id]||[]) : coupleIds();
   const rems= it? (S.reminders[it.id]||[]) : [{minutes_before:15,notify:null}];
   const notifyMode = !rems.length? "assignees" : (rems[0].notify && rems[0].notify.length===1 && rems[0].notify[0]===S.user.id ? "me" : (rems[0].notify && rems[0].notify.length? "all" : "assignees"));
   let kind=it?.kind||"event";
@@ -476,11 +485,11 @@ function openForm(it, presetStart){
    <div class="row"><div><label>תאריך</label><input id="fDate" type="date" value="${ymd(st)}"></div>
      <div style="flex:0 0 auto;display:flex;align-items:flex-end;gap:6px;padding-bottom:10px"><input type="checkbox" id="fAll" style="width:22px;height:22px" ${it?.all_day?"checked":""}><span>כל היום</span></div></div>
    <div class="row" id="fTimes"><div><label>משעה</label><input id="fStart" type="time" value="${hmInput(st)}"></div><div><label>עד שעה</label><input id="fEnd" type="time" value="${it&&!it.end_at?"":hmInput(en)}"></div></div>
-   <label>משויך ל (בלי בחירה = כל המשפחה)</label><div class="chips" id="fAsg">${S.members.map(m=>`<button class="chip ${asg.includes(m.user_id)?"on":""}" data-u="${m.user_id}"><span class="dot" style="background:${m.color}"></span> ${esc(m.display_name)}</button>`).join("")}</div>
+   <label>למי זה שייך?</label><div class="seg" id="fWho" style="margin-top:0"><button data-w="couple">שנינו</button><button data-w="me">רק אני</button><button data-w="family">כל המשפחה</button></div><div class="chips" id="fAsg" style="margin-top:8px">${S.members.map(m=>`<button class="chip ${asg.includes(m.user_id)?"on":""}" data-u="${m.user_id}"><span class="dot" style="background:${m.color}"></span> ${esc(m.display_name)}</button>`).join("")}</div>
    <div id="fConflict"></div>
    <label>🔔 תזכורות (עד 3)</label><div id="fRems"></div><button class="chip" id="fAddRem">+ תזכורת</button>
    <label>מי יקבל את התזכורת?</label>
-   <select id="fNotify"><option value="all" ${notifyMode==="all"?"selected":""}>כולם בלוח</option><option value="assignees" ${notifyMode==="assignees"?"selected":""}>המשויכים בלבד</option><option value="me" ${notifyMode==="me"?"selected":""}>רק אני</option></select>
+   <select id="fNotify"><option value="assignees" ${notifyMode==="assignees"?"selected":""}>מי שהאירוע שייך לו</option><option value="me" ${notifyMode==="me"?"selected":""}>רק אני</option><option value="all" ${notifyMode==="all"?"selected":""}>כל המשפחה</option></select>
    <label>חזרה</label><div class="row"><select id="fRec">${REC_OPTS.map(([v,l])=>`<option value="${v}" ${(it?.recurrence||"")===v?"selected":""}>${l}</option>`).join("")}</select><input id="fUntil" type="date" value="${it?.recurrence_until||""}" title="עד תאריך"></div>
    <label>קטגוריה</label><select id="fCat"><option value="">—</option>${CATS.map(c=>`<option ${it?.category===c?"selected":""}>${c}</option>`).join("")}</select>
    <label>מיקום</label><input id="fLoc" value="${esc(it?.location||"")}">
@@ -492,7 +501,11 @@ function openForm(it, presetStart){
   setKind(kind); $("fKind").querySelectorAll("button").forEach(b=>b.onclick=()=>setKind(b.dataset.k));
   const syncAll=()=>$("fTimes").classList.toggle("hidden",$("fAll").checked); $("fAll").onchange=syncAll; syncAll();
   $("fUntil").classList.toggle("hidden",!$("fRec").value); $("fRec").onchange=()=>$("fUntil").classList.toggle("hidden",!$("fRec").value);
-  $("fAsg").querySelectorAll("button").forEach(b=>b.onclick=()=>{b.classList.toggle("on");checkConflict();});
+  const syncWho=()=>{ const on=[...$("fAsg").querySelectorAll(".on")].map(b=>b.dataset.u).sort().join(); const c=coupleIds().sort().join();
+    const w= on===""?"family": on===S.user.id?"me": on===c?"couple":""; $("fWho").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.w===w)); };
+  $("fWho").querySelectorAll("button").forEach(b=>b.onclick=()=>{ const ids= b.dataset.w==="couple"?coupleIds(): b.dataset.w==="me"?[S.user.id]:[];
+    $("fAsg").querySelectorAll("button").forEach(x=>x.classList.toggle("on",ids.includes(x.dataset.u))); syncWho(); checkConflict(); });
+  $("fAsg").querySelectorAll("button").forEach(b=>b.onclick=()=>{b.classList.toggle("on");syncWho();checkConflict();}); syncWho();
   let remList=rems.map(r=>r.minutes_before);
   const drawRems=()=>{ $("fRems").innerHTML=remList.map((m,i)=>`<div class="rem-row"><select data-ri="${i}">${REM_OPTS.map(([v,l])=>`<option value="${v}" ${v===m?"selected":""}>${l}</option>`).join("")}</select><button class="chip" data-rx="${i}">✕</button></div>`).join("");
     $("fRems").querySelectorAll("select").forEach(s=>s.onchange=()=>remList[+s.dataset.ri]=+s.value);
@@ -501,12 +514,17 @@ function openForm(it, presetStart){
   drawRems(); $("fAddRem").onclick=()=>{ remList.push(30); drawRems(); };
   const readTimes=()=>{ const d=$("fDate").value; if(!d) return null; const all=$("fAll").checked;
     const s=new Date(`${d}T${all?"00:00":($("fStart").value||"09:00")}`);
-    let e=null; if(all) e=addDays(s,1); else if($("fEnd").value){ e=new Date(`${d}T${$("fEnd").value}`); if(e<=s) e=null; }
+    let e=null; if(all) e=addDays(s,1); else if($("fEnd").value){ e=new Date(`${d}T${$("fEnd").value}`); if(e<=s) e=addDays(e,1); }
     return {s,e,all}; };
   const checkConflict=()=>{ const t=readTimes(); if(!t||t.all){ $("fConflict").innerHTML=""; return; }
     const who=[...$("fAsg").querySelectorAll(".on")].map(b=>b.dataset.u); const e=t.e||new Date(t.s.getTime()+30*6e4);
     const clash=S.items.filter(x=>x.id!==it?.id && !x.all_day).flatMap(x=>occurrences(x,t.s,e)).filter(o=>{ const a=S.assignees[o.it.id]||[]; const oe=o.end>o.start?o.end:new Date(o.start.getTime()+30*6e4); return o.start<e && oe>t.s && (who.length===0||a.length===0||a.some(u=>who.includes(u))); });
     $("fConflict").innerHTML= clash.length? `<div class="warn">⚠️ באותה שעה כבר יש: ${clash.map(c=>esc(c.it.title)).join(", ")}</div>` : ""; };
+  let endTouched = !!(it && it.end_at && (new Date(it.end_at)-new Date(it.start_at)) !== 36e5);
+  const plus1h=v=>{ if(!v) return ""; const [H,M]=v.split(":").map(Number); const t=(H*60+M+60)%1440; return `${String(Math.floor(t/60)).padStart(2,"0")}:${String(t%60).padStart(2,"0")}`; };
+  const followStart=()=>{ if(!endTouched) $("fEnd").value=plus1h($("fStart").value); };
+  $("fStart").addEventListener("input",followStart); $("fStart").addEventListener("change",followStart);
+  $("fEnd").addEventListener("change",()=>{ endTouched = $("fEnd").value!==plus1h($("fStart").value); });
   ["fDate","fStart","fEnd","fAll"].forEach(id=>$(id).addEventListener("change",checkConflict)); checkConflict();
   $("fCancel").onclick=closeModal;
   $("fSave").onclick=async()=>{
@@ -531,10 +549,49 @@ function openForm(it, presetStart){
   };
 }
 
+
+// ---------- weekly lists ----------
+function weekStartOf(d){ return startOfDay(addDays(d,-d.getDay())); }
+async function loadLists(){
+  if(!S.family) return;
+  if(!S.listWeek) S.listWeek=weekStartOf(new Date());
+  const {data}=await sb.from("list_items").select("*").eq("family_id",S.family.id).eq("week_start",ymd(S.listWeek)).order("position");
+  S.lists=data||[]; if(S.tab==="lists") render();
+}
+function renderLists(){
+  const ws=S.listWeek||weekStartOf(new Date()), we=addDays(ws,6), cur=sameDay(ws,weekStartOf(new Date()));
+  setHeader(`${ws.toLocaleDateString("he-IL",{day:"numeric",month:"numeric"})} – ${we.toLocaleDateString("he-IL",{day:"numeric",month:"numeric"})}`, cur?"השבוע (ראשון–שבת)":(ws<weekStartOf(new Date())?"שבוע שעבר":"שבוע הבא"));
+  const L=S.listTab, ed=canEditLists();
+  const items=S.lists.filter(i=>i.list===L), open=items.filter(i=>!i.checked), done=items.filter(i=>i.checked);
+  const row=i=>`<div class="li ${i.checked?"done":""}" style="cursor:default">
+     <button class="chk ${i.checked?"on":""}" data-lc="${i.id}" ${ed?"":"disabled"}>${i.checked?"✓":""}</button>
+     <div class="main"><div class="t">${esc(i.text)}${i.qty?` <span class="muted" style="font-weight:400">× ${esc(i.qty)}</span>`:""}</div>
+       <div class="muted">${i.carried&&!i.checked?"↩ הועבר משבוע קודם":""}${i.checked&&memberOf(i.checked_by)?`${L==="shopping"?"נקנה":"בוצע"} ע״י ${esc(memberOf(i.checked_by).display_name)}`:""}</div></div>
+     ${ed?`<button class="icon-btn" data-ld="${i.id}" title="מחיקה">🗑️</button>`:""}</div>`;
+  let h=`<div class="seg" style="margin-top:0;margin-bottom:10px"><button data-lt="shopping" class="${L==="shopping"?"on":""}">🛒 קניות</button><button data-lt="tasks" class="${L==="tasks"?"on":""}">📝 משימות שבועיות</button></div>`;
+  if(ed) h+=`<div class="card"><div class="row"><input id="lText" placeholder="${L==="shopping"?"מה לקנות? (למשל: חלב 3%)":"מה צריך לעשות השבוע?"}" style="flex:3">${L==="shopping"?`<input id="lQty" placeholder="כמות" style="flex:1">`:""}</div><button class="btn" id="lAdd" style="margin-top:8px">הוספה</button></div>`;
+  h+=`<div class="card"><b>${L==="shopping"?"לקנות":"לעשות"} (${open.length})</b>${open.length?open.map(row).join(""):`<div class="muted" style="padding-top:6px">${L==="shopping"?"הרשימה ריקה":"אין משימות פתוחות"} 🎉</div>`}</div>`;
+  if(done.length) h+=`<div class="card"><b>${L==="shopping"?"נקנו":"בוצעו"} (${done.length})</b>${done.map(row).join("")}</div>`;
+  h+=`<p class="muted" style="text-align:center">מה שלא סומן עובר אוטומטית לשבוע הבא${ed?"":" · יש לך הרשאת צפייה בלבד"}</p>`;
+  $("mainEl").innerHTML=h;
+  $("mainEl").querySelectorAll("[data-lt]").forEach(b=>b.onclick=()=>{S.listTab=b.dataset.lt;render();});
+  const add=async()=>{ const t=$("lText").value.trim(); if(!t) return; const q=$("lQty")?$("lQty").value.trim():"";
+    $("lAdd").disabled=true;
+    const {error}=await sb.from("list_items").insert({family_id:S.family.id,list:L,text:t,qty:q||null,week_start:ymd(ws)});
+    if(error){ toast(error.message); $("lAdd").disabled=false; return; }
+    await loadLists(); setTimeout(()=>$("lText")&&$("lText").focus(),50); };
+  if($("lAdd")){ $("lAdd").onclick=add; $("lText").onkeydown=e=>{ if(e.key==="Enter") add(); }; $("lQty")&&($("lQty").onkeydown=e=>{ if(e.key==="Enter") add(); }); }
+  $("mainEl").querySelectorAll("[data-lc]").forEach(b=>b.onclick=async()=>{ const i=S.lists.find(x=>x.id===b.dataset.lc); const v=!i.checked;
+    i.checked=v; i.checked_by=v?S.user.id:null; render();
+    const {error}=await sb.from("list_items").update({checked:v,checked_by:v?S.user.id:null,checked_at:v?new Date().toISOString():null}).eq("id",i.id); if(error){ toast(error.message); loadLists(); } });
+  $("mainEl").querySelectorAll("[data-ld]").forEach(b=>b.onclick=async()=>{ const i=S.lists.find(x=>x.id===b.dataset.ld); if(!confirm(`למחוק את "${i.text}"?`)) return;
+    S.lists=S.lists.filter(x=>x.id!==i.id); render(); const {error}=await sb.from("list_items").delete().eq("id",i.id); if(error){ toast(error.message); loadLists(); } });
+}
+
 // ---------- nav ----------
-document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;window.scrollTo(0,0);render();});
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;window.scrollTo(0,0); if(S.tab==="lists"){ S.listWeek=weekStartOf(new Date()); loadLists(); } render();});
 document.querySelectorAll("#calSeg button").forEach(b=>b.onclick=()=>{S.view=b.dataset.v;render();});
-const shift=dir=>{ if(S.view==="day") S.date=addDays(S.date,dir); else if(S.view==="week") S.date=addDays(S.date,7*dir); else { const d=new Date(S.date); d.setDate(1); d.setMonth(d.getMonth()+dir); S.date=d; } render(); };
+const shift=dir=>{ if(S.tab==="lists"){ S.listWeek=addDays(S.listWeek,7*dir); return loadLists(); } if(S.view==="day") S.date=addDays(S.date,dir); else if(S.view==="week") S.date=addDays(S.date,7*dir); else { const d=new Date(S.date); d.setDate(1); d.setMonth(d.getMonth()+dir); S.date=d; } render(); };
 $("prevBtn").onclick=()=>shift(-1); $("nextBtn").onclick=()=>shift(1);
 $("todayBtn").onclick=()=>{S.date=startOfDay(new Date());render();};
 $("fab").onclick=()=>openForm(null);
