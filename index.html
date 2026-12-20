@@ -137,7 +137,7 @@ h1{text-align:center;margin:6px 0 4px}
       <button class="icon-btn" id="nextBtn">‹</button>
     </div>
     <div class="hrow" style="margin-top:6px">
-      <div class="chips" id="filterChips" style="flex:1"></div>
+      <div class="chips" id="filterChips" style="flex:1"></div><div style="flex:1"></div>
       <button class="chip" id="todayBtn">היום</button>
     </div>
     <div class="seg" id="calSeg"><button data-v="day">יום</button><button data-v="week" class="on">שבוע</button><button data-v="month">חודש</button></div>
@@ -162,14 +162,15 @@ const SUPA_KEY = "sb_publishable_7kosGvVCVgYEO9ljNiMlQQ_xYrAwe6b";
 const VAPID = "BAppbykZnenju9XEabCdK5o-mfNUthG5Qx3GOZQx8_chDu-49_Fsba9t_88bILVCQIq8HimmXnCw3vwdU0yyjRM";
 const sb = supabase.createClient(SUPA_URL, SUPA_KEY);
 
-const COLORS = ["#4f46e5","#ec4899","#0ea5e9","#16a34a","#f59e0b","#ef4444","#8b5cf6","#14b8a6"];
+const COLORS = ["#ec4899","#0ea5e9","#f97316","#7dd3fc","#facc15","#16a34a","#4f46e5","#ef4444","#8b5cf6","#14b8a6","#1e3a8a","#a16207"];
 const FAMILY_COLOR = "#64748b";
+const COLOR_NAMES = {"#ec4899":"ורוד","#0ea5e9":"כחול","#f97316":"כתום","#7dd3fc":"תכלת","#facc15":"צהוב","#16a34a":"ירוק","#4f46e5":"סגול-כחול","#ef4444":"אדום","#8b5cf6":"סגול","#14b8a6":"טורקיז","#1e3a8a":"כחול כהה","#a16207":"חום"};
 const CATS = ["ילדים","עבודה","בית","בריאות","אירועים","קניות","אחר"];
 const REM_OPTS = [[0,"בזמן"],[5,"5 דק׳ לפני"],[10,"10 דק׳ לפני"],[15,"15 דק׳ לפני"],[30,"30 דק׳ לפני"],[60,"שעה לפני"],[120,"שעתיים לפני"],[1440,"יום לפני"],[2880,"יומיים לפני"]];
 const REC_OPTS = [["","ללא חזרה"],["daily","כל יום"],["weekly","כל שבוע"],["monthly","כל חודש"],["yearly","כל שנה"]];
 const WD = ["א׳","ב׳","ג׳","ד׳","ה׳","ו׳","ש׳"];
 
-const S = { user:null, family:null, members:[], me:null, items:[], assignees:{}, reminders:{}, tab:"cal", view:"week", listTab:"shopping", listWeek:null, lists:[], date:startOfDay(new Date()), filter:"all" };
+const S = { user:null, family:null, members:[], persons:[], me:null, items:[], assignees:{}, reminders:{}, tab:"cal", view:"week", listTab:"shopping", listWeek:null, lists:[], date:startOfDay(new Date()), filter:"all" };
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
@@ -182,7 +183,14 @@ function ymd(d){ return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,
 function hmInput(d){ return `${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`; }
 function hebDate(d){ try { return new Intl.DateTimeFormat("he-u-ca-hebrew",{day:"numeric",month:"long"}).format(d); } catch(e){ return ""; } }
 function memberOf(uid){ return S.members.find(m=>m.user_id===uid); }
-function itemColor(it){ const a=S.assignees[it.id]||[]; if(a.length===1){ return memberOf(a[0])?.color||FAMILY_COLOR; } return FAMILY_COLOR; }
+function personOf(id){ return S.persons.find(p=>p.id===id); }
+function myPerson(){ return S.persons.find(p=>p.user_id===S.user.id); }
+function couplePersonIds(){ const c=coupleIds(); return S.persons.filter(p=>c.includes(p.user_id)).map(p=>p.id); }
+function itemPeople(it){ return (it.person_ids||[]).map(personOf).filter(Boolean); }
+function itemColor(it){ const ps=itemPeople(it); if(!ps.length) return FAMILY_COLOR; if(ps.length===1) return ps[0].color;
+  const n=ps.length; return `linear-gradient(135deg, ${ps.map((p,i)=>`${p.color} ${Math.round(i*100/n)}% ${Math.round((i+1)*100/n)}%`).join(", ")})`; }
+function isLight(hex){ const h=(hex||"").replace("#",""); if(h.length!==6) return false; const r=parseInt(h.slice(0,2),16),g=parseInt(h.slice(2,4),16),b=parseInt(h.slice(4,6),16); return (0.299*r+0.587*g+0.114*b)>170; }
+function itemText(it){ const ps=itemPeople(it); const light= ps.length? ps.filter(p=>isLight(p.color)).length*2>=ps.length : false; return light?"#1f2937":"#fff"; }
 function coupleIds(){ const a=S.members.filter(m=>m.role==="admin").map(m=>m.user_id); return (a.length?a:S.members.slice(0,2).map(m=>m.user_id)).slice(0,2); }
 function canEditLists(){ return S.me && (S.me.role==="admin" || (S.family.list_editors==="members" && S.me.role==="member")); }
 function canEdit(){ return S.me && ["admin","member"].includes(S.me.role); }
@@ -200,7 +208,7 @@ function occurrences(it, from, to){ // returns [{it, start, end}]
   while(s<to && guard++<2000){ if(until && s>=until) break; const e=new Date(s.getTime()+dur); if(e>from || s>=from) out.push({it,start:new Date(s),end:e}); s=stepDate(s,it.recurrence); }
   return out;
 }
-function visible(it){ if(S.filter==="all") return true; const a=S.assignees[it.id]||[]; if(S.filter==="me") return a.length===0||a.includes(S.user.id); return a.length===0||a.includes(S.filter)||a.includes(S.user.id); }
+function visible(it){ return true; if(S.filter==="all") return true; const a=S.assignees[it.id]||[]; if(S.filter==="me") return a.length===0||a.includes(S.user.id); return a.length===0||a.includes(S.filter)||a.includes(S.user.id); }
 function occInRange(from,to){ return S.items.filter(visible).flatMap(it=>occurrences(it,from,to)).sort((a,b)=>a.start-b.start); }
 
 // ---------- auth ----------
@@ -228,13 +236,14 @@ function show(v){ ["authView","onboardView","appView"].forEach(x=>$(x).classList
 
 // ---------- data ----------
 async function loadAll(){
-  const [{data:mem},{data:items},{data:asg},{data:rem}] = await Promise.all([
+  const [{data:mem},{data:items},{data:asg},{data:rem},{data:per}] = await Promise.all([
     sb.from("members").select("*").eq("family_id",S.family.id).order("created_at"),
     sb.from("items").select("*").eq("family_id",S.family.id),
     sb.from("item_assignees").select("*"),
-    sb.from("reminders").select("*")
+    sb.from("reminders").select("*"),
+    sb.from("persons").select("*").eq("family_id",S.family.id).order("position").order("created_at")
   ]);
-  S.members=mem||[]; S.me=S.members.find(m=>m.user_id===S.user.id); S.items=items||[];
+  S.members=mem||[]; S.persons=per||[]; S.me=S.members.find(m=>m.user_id===S.user.id); S.items=items||[];
   S.assignees={}; (asg||[]).forEach(a=>(S.assignees[a.item_id] ||= []).push(a.user_id));
   S.reminders={}; (rem||[]).forEach(r=>(S.reminders[r.item_id] ||= []).push(r));
   render();
@@ -246,6 +255,7 @@ function subscribeRealtime(){
   rtChan=sb.channel("fam").on("postgres_changes",{event:"*",schema:"public",table:"items",filter:`family_id=eq.${S.family.id}`},again)
     .on("postgres_changes",{event:"*",schema:"public",table:"item_assignees"},again)
     .on("postgres_changes",{event:"*",schema:"public",table:"reminders"},again)
+    .on("postgres_changes",{event:"*",schema:"public",table:"persons",filter:`family_id=eq.${S.family.id}`},again)
     .on("postgres_changes",{event:"*",schema:"public",table:"list_items",filter:`family_id=eq.${S.family.id}`},()=>{ clearTimeout(S._lt); S._lt=setTimeout(loadLists,300); })
     .on("postgres_changes",{event:"UPDATE",schema:"public",table:"families",filter:`id=eq.${S.family.id}`},p=>{ S.family={...S.family,...p.new}; render(); }).subscribe();
 }
@@ -268,7 +278,7 @@ document.addEventListener("visibilitychange",()=>{ if(!document.hidden && S.fami
 function render(){
   document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.t===S.tab));
   const isCal=S.tab==="cal";
-  ["calSeg","todayBtn","filterChips"].forEach(id=>$(id).classList.toggle("hidden",!isCal));
+  ["calSeg","todayBtn"].forEach(id=>$(id).classList.toggle("hidden",!isCal)); $("filterChips").classList.add("hidden"); $("filterChips").style.visibility="hidden";
   ["prevBtn","nextBtn"].forEach(id=>$(id).classList.toggle("hidden",!(isCal||S.tab==="lists")));
   $("fab").classList.toggle("hidden",!canEdit()||["settings","family","lists"].includes(S.tab));
   document.querySelectorAll("#calSeg button").forEach(b=>b.classList.toggle("on",b.dataset.v===S.view));
@@ -288,7 +298,7 @@ function renderCal(){
     setHeader(d.toLocaleDateString("he-IL",{weekday:"long",day:"numeric",month:"long"}), hebDate(d));
     const occ=occInRange(d,addDays(d,1));
     const allday=occ.filter(o=>o.it.all_day), timed=occ.filter(o=>!o.it.all_day);
-    let h=`<div class="allday">${allday.map((o,i)=>`<div class="pill" data-k="a${i}" style="background:${itemColor(o.it)}">${o.it.kind==="task"?(o.it.done?"✔ ":"☐ "):""}${esc(o.it.title)}</div>`).join("")}</div>`;
+    let h=`<div class="allday">${allday.map((o,i)=>`<div class="pill" data-k="a${i}" style="background:${itemColor(o.it)};color:${itemText(o.it)}">${o.it.kind==="task"?(o.it.done?"✔ ":"☐ "):""}${esc(o.it.title)}</div>`).join("")}</div>`;
     const START=6; h+=`<div class="daygrid" id="dg">`;
     for(let x=START;x<24;x++) h+=`<div class="hour" data-h="${x}"><span class="lbl">${String(x).padStart(2,"0")}:00</span></div>`;
     // layout overlapping columns
@@ -299,7 +309,7 @@ function renderCal(){
       const endT=o.end>o.start?o.end:new Date(o.start.getTime()+30*6e4);
       const hgt=Math.max(26,(endT-o.start)/36e5*56-2);
       const w=`calc((100% - 52px) / ${ncol})`;
-      h+=`<div class="ev ${o.it.done?"done":""}" data-k="t${i}" style="top:${top}px;height:${hgt}px;background:${itemColor(o.it)};width:${w};right:calc(46px + ${w} * ${o.col});left:auto">
+      h+=`<div class="ev ${o.it.done?"done":""}" data-k="t${i}" style="top:${top}px;height:${hgt}px;background:${itemColor(o.it)};color:${itemText(o.it)};width:${w};right:calc(46px + ${w} * ${o.col});left:auto">
         <b>${o.it.kind==="task"?(o.it.done?"✔ ":"☐ "):""}${esc(o.it.title)}</b><br><span style="opacity:.85">${hm(o.start)}${o.it.end_at?"–"+hm(o.end):""}${(S.reminders[o.it.id]||[]).length?" 🔔":""}</span></div>`;
     });
     if(sameDay(d,new Date())){ const n=new Date(); const t=((n.getHours()+n.getMinutes()/60)-START)*56; if(t>0) h+=`<div class="nowline" style="top:${t}px"></div>`; }
@@ -333,7 +343,7 @@ function renderCal(){
   }
 }
 function liHtml(o,i){
-  const it=o.it, a=(S.assignees[it.id]||[]).map(u=>memberOf(u)?.display_name).filter(Boolean);
+  const it=o.it, a=itemPeople(it).map(p=>p.name);
   const showChk = it.kind==="task" && !it.recurrence;
   return `<div class="li ${it.done?"done":""}" data-li="${i}">
     ${showChk?`<button class="chk ${it.done?"on":""}" data-chk="${i}">${it.done?"✓":""}</button>`:`<div class="bar" style="background:${itemColor(it)}"></div>`}
@@ -365,6 +375,10 @@ function renderFamily(){
   const isAdmin=S.me?.role==="admin";
   let h=`<div class="card">${S.members.map(m=>`<div class="li" style="cursor:default"><span class="dot" style="background:${m.color};width:16px;height:16px"></span><div class="main"><div class="t">${esc(m.display_name)}${m.user_id===S.user.id?" (אני)":""}</div><div class="muted">${roleName[m.role]}</div></div>
     ${isAdmin&&m.user_id!==S.user.id?`<select data-role="${m.user_id}" style="width:auto">${Object.entries(roleName).map(([k,v])=>`<option value="${k}" ${k===m.role?"selected":""}>${v}</option>`).join("")}</select>`:""}</div>`).join("")}</div>`;
+  h+=`<div class="card"><b>🎨 בני המשפחה והצבעים בלוח</b>${S.persons.map(p=>`<div class="li" style="cursor:default"><span class="dot" style="background:${p.color};width:18px;height:18px"></span><div class="main"><div class="t">${esc(p.name)}</div><div class="muted">${p.user_id?"משתמש/ת באפליקציה":"בלי אפליקציה · תזכורות נשלחות להורים"}</div></div>
+     ${isAdmin||p.user_id===S.user.id?`<select data-pc="${p.id}" style="width:auto">${COLORS.map(c=>`<option value="${c}" ${c===p.color?"selected":""} style="background:${c}">${COLOR_NAMES[c]||c}</option>`).join("")}</select>`:""}
+     ${isAdmin&&!p.user_id?`<button class="icon-btn" data-pd="${p.id}">🗑️</button>`:""}</div>`).join("")}
+     ${isAdmin?`<div class="row" style="margin-top:10px"><input id="npName" placeholder="שם (למשל: ילד/ה)" style="flex:2"><select id="npColor" style="flex:1">${COLORS.map(c=>`<option value="${c}">${COLOR_NAMES[c]}</option>`).join("")}</select></div><button class="btn sec" id="npAdd" style="margin-top:8px">+ הוספת בן/בת משפחה ללוח</button>`:""}</div>`;
   if(isAdmin){
     h+=`<div class="card"><b>🛒 מי יכול לערוך את הרשימות?</b><select id="famLE" style="margin-top:8px"><option value="admins" ${S.family.list_editors!=="members"?"selected":""}>רק המנהלים (יהל ולירון)</option><option value="members" ${S.family.list_editors==="members"?"selected":""}>גם בני משפחה</option></select><p class="muted">ילדים וצופים תמיד רואים בלבד.</p></div>`;
     const link=`${location.origin}${location.pathname}?code=${S.family.invite_code}`;
@@ -374,6 +388,12 @@ function renderFamily(){
       <p class="muted">מי שמצטרף מקבל תפקיד "מנהל/ת" אם הוא אחד משני הראשונים, אחרת "בן/בת משפחה". אפשר לשנות כאן.</p></div>`;
   }
   $("mainEl").innerHTML=h;
+  $("mainEl").querySelectorAll("[data-pc]").forEach(sel=>{ sel.style.borderInlineStart=`10px solid ${sel.value}`; sel.onchange=async()=>{ const p=personOf(sel.dataset.pc);
+    const {error}=await sb.from("persons").update({color:sel.value}).eq("id",p.id);
+    if(!error && p.user_id) await sb.from("members").update({color:sel.value}).eq("family_id",S.family.id).eq("user_id",p.user_id);
+    toast(error?error.message:"הצבע עודכן"); loadAll(); }; });
+  $("mainEl").querySelectorAll("[data-pd]").forEach(b=>b.onclick=async()=>{ const p=personOf(b.dataset.pd); if(!confirm(`להסיר את ${p.name} מהלוח?`)) return; const {error}=await sb.from("persons").delete().eq("id",p.id); toast(error?error.message:"הוסר"); loadAll(); });
+  $("npAdd") && ($("npAdd").onclick=async()=>{ const n=$("npName").value.trim(); if(!n) return toast("חסר שם"); const {error}=await sb.from("persons").insert({family_id:S.family.id,name:n,color:$("npColor").value,position:20}); toast(error?error.message:"נוסף ✓"); loadAll(); });
   $("famLE") && ($("famLE").onchange=async()=>{ const {error}=await sb.from("families").update({list_editors:$("famLE").value}).eq("id",S.family.id); if(!error) S.family.list_editors=$("famLE").value; toast(error?error.message:"נשמר"); });
   $("mainEl").querySelectorAll("[data-role]").forEach(s=>s.onchange=async()=>{ const {error}=await sb.from("members").update({role:s.value}).eq("family_id",S.family.id).eq("user_id",s.dataset.role); toast(error?error.message:"התפקיד עודכן"); loadAll(); });
 }
@@ -404,7 +424,7 @@ async function renderSettings(){
   $("pushTest") && ($("pushTest").onclick=async()=>{ $("pushTest").disabled=true; setTimeout(()=>$("pushTest")&&($("pushTest").disabled=false),8000); const {data,error}=await sb.functions.invoke("push",{body:{action:"test"}}); toast(error?"שגיאה בשליחה":`נשלחה בדיקה ל-${data.sent} מכשירים`); });
   let col=S.me?.color;
   $("sColors").querySelectorAll("button").forEach(b=>b.onclick=()=>{col=b.dataset.c;$("sColors").querySelectorAll("button").forEach(x=>x.style.outline=x===b?"3px solid var(--tx)":"none");});
-  $("sSave").onclick=async()=>{ const {error}=await sb.from("members").update({display_name:$("sName").value.trim()||S.me.display_name,color:col}).eq("family_id",S.family.id).eq("user_id",S.user.id); toast(error?error.message:"נשמר"); loadAll(); };
+  $("sSave").onclick=async()=>{ const {error}=await sb.from("members").update({display_name:$("sName").value.trim()||S.me.display_name,color:col}).eq("family_id",S.family.id).eq("user_id",S.user.id); if(!error) await sb.from("persons").update({name:$("sName").value.trim()||S.me.display_name,color:col}).eq("family_id",S.family.id).eq("user_id",S.user.id); toast(error?error.message:"נשמר"); loadAll(); };
   $("sOut").onclick=async()=>{ await sb.auth.signOut(); };
 }
 
@@ -432,7 +452,7 @@ function closeModal(){ $("modal").classList.add("hidden"); }
 $("modal").onclick=e=>{ if(e.target.id==="modal") closeModal(); };
 
 function openDetails(it, occStart){
-  const a=(S.assignees[it.id]||[]).map(u=>memberOf(u)).filter(Boolean);
+  const a=itemPeople(it).map(p=>({color:p.color,display_name:p.name}));
   const rem=(S.reminders[it.id]||[]).map(r=>REM_OPTS.find(o=>o[0]===r.minutes_before)?.[1]||`${r.minutes_before} דק׳ לפני`);
   const creator=memberOf(it.created_by)?.display_name, updater=memberOf(it.updated_by)?.display_name;
   const st=occStart||new Date(it.start_at); const en=it.end_at? new Date(st.getTime()+(new Date(it.end_at)-new Date(it.start_at))):null;
@@ -458,7 +478,7 @@ function openDetails(it, occStart){
   openModal(h);
   $("dClose").onclick=closeModal;
   $("dDone") && ($("dDone").onclick=async()=>{ await toggleDone(it); closeModal(); });
-  $("dTake") && ($("dTake").onclick=async()=>{ await sb.from("item_assignees").delete().eq("item_id",it.id); await sb.from("item_assignees").insert({item_id:it.id,user_id:S.user.id}); await sb.from("items").update({updated_by:S.user.id,updated_at:new Date().toISOString()}).eq("id",it.id); notifyChange("take",it); toast("עכשיו זה שלך"); closeModal(); loadAll(); });
+  $("dTake") && ($("dTake").onclick=async()=>{ if(myPerson()) await sb.from("items").update({person_ids:[myPerson().id]}).eq("id",it.id); await sb.from("item_assignees").delete().eq("item_id",it.id); await sb.from("item_assignees").insert({item_id:it.id,user_id:S.user.id}); await sb.from("items").update({updated_by:S.user.id,updated_at:new Date().toISOString()}).eq("id",it.id); notifyChange("take",it); toast("עכשיו זה שלך"); closeModal(); loadAll(); });
   $("dSnooze").onclick=async()=>{ const {error}=await sb.from("snoozes").insert({item_id:it.id,fire_at:new Date(Date.now()+10*6e4).toISOString()}); toast(error?error.message:"אזכיר לך בעוד 10 דקות"); closeModal(); };
   $("dEdit") && ($("dEdit").onclick=()=>openForm(it));
   $("dDel") && ($("dDel").onclick=async()=>{ if(!confirm(it.recurrence?"למחוק את כל הסדרה החוזרת?":"למחוק?")) return; await notifyChange("delete",it); const {error}=await sb.from("items").delete().eq("id",it.id); toast(error?error.message:"נמחק"); closeModal(); loadAll(); });
@@ -475,7 +495,7 @@ function openForm(it, presetStart){
   const isNew=!it;
   const st= it? new Date(it.start_at) : (presetStart || (()=>{const x=new Date(S.date); const n=new Date(); x.setHours(n.getHours()+1,0,0,0); return x;})());
   const en= it?.end_at? new Date(it.end_at) : new Date(st.getTime()+60*6e4);
-  const asg= it? (S.assignees[it.id]||[]) : coupleIds();
+  const asg= it? (it.person_ids||[]) : couplePersonIds();
   const rems= it? (S.reminders[it.id]||[]) : [{minutes_before:15,notify:null}];
   const notifyMode = !rems.length? "assignees" : (rems[0].notify && rems[0].notify.length===1 && rems[0].notify[0]===S.user.id ? "me" : (rems[0].notify && rems[0].notify.length? "all" : "assignees"));
   let kind=it?.kind||"event";
@@ -485,7 +505,7 @@ function openForm(it, presetStart){
    <div class="row"><div><label>תאריך</label><input id="fDate" type="date" value="${ymd(st)}"></div>
      <div style="flex:0 0 auto;display:flex;align-items:flex-end;gap:6px;padding-bottom:10px"><input type="checkbox" id="fAll" style="width:22px;height:22px" ${it?.all_day?"checked":""}><span>כל היום</span></div></div>
    <div class="row" id="fTimes"><div><label>משעה</label><input id="fStart" type="time" value="${hmInput(st)}"></div><div><label>עד שעה</label><input id="fEnd" type="time" value="${it&&!it.end_at?"":hmInput(en)}"></div></div>
-   <label>למי זה שייך?</label><div class="seg" id="fWho" style="margin-top:0"><button data-w="couple">שנינו</button><button data-w="me">רק אני</button><button data-w="family">כל המשפחה</button></div><div class="chips" id="fAsg" style="margin-top:8px">${S.members.map(m=>`<button class="chip ${asg.includes(m.user_id)?"on":""}" data-u="${m.user_id}"><span class="dot" style="background:${m.color}"></span> ${esc(m.display_name)}</button>`).join("")}</div>
+   <label>למי זה שייך?</label><div class="seg" id="fWho" style="margin-top:0"><button data-w="couple">שנינו</button><button data-w="me">רק אני</button><button data-w="family">כל המשפחה</button></div><div class="chips" id="fAsg" style="margin-top:8px">${S.persons.map(p=>`<button class="chip ${asg.includes(p.id)?"on":""}" data-u="${p.id}"><span class="dot" style="background:${p.color}"></span> ${esc(p.name)}</button>`).join("")}</div>
    <div id="fConflict"></div>
    <label>🔔 תזכורות (עד 3)</label><div id="fRems"></div><button class="chip" id="fAddRem">+ תזכורת</button>
    <label>מי יקבל את התזכורת?</label>
@@ -501,9 +521,9 @@ function openForm(it, presetStart){
   setKind(kind); $("fKind").querySelectorAll("button").forEach(b=>b.onclick=()=>setKind(b.dataset.k));
   const syncAll=()=>$("fTimes").classList.toggle("hidden",$("fAll").checked); $("fAll").onchange=syncAll; syncAll();
   $("fUntil").classList.toggle("hidden",!$("fRec").value); $("fRec").onchange=()=>$("fUntil").classList.toggle("hidden",!$("fRec").value);
-  const syncWho=()=>{ const on=[...$("fAsg").querySelectorAll(".on")].map(b=>b.dataset.u).sort().join(); const c=coupleIds().sort().join();
-    const w= on===""?"family": on===S.user.id?"me": on===c?"couple":""; $("fWho").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.w===w)); };
-  $("fWho").querySelectorAll("button").forEach(b=>b.onclick=()=>{ const ids= b.dataset.w==="couple"?coupleIds(): b.dataset.w==="me"?[S.user.id]:[];
+  const syncWho=()=>{ const on=[...$("fAsg").querySelectorAll(".on")].map(b=>b.dataset.u).sort().join(); const c=couplePersonIds().sort().join();
+    const w= on===""?"family": on===(myPerson()?.id)?"me": on===c?"couple":""; $("fWho").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.w===w)); };
+  $("fWho").querySelectorAll("button").forEach(b=>b.onclick=()=>{ const ids= b.dataset.w==="couple"?couplePersonIds(): b.dataset.w==="me"?[myPerson()?.id]:[];
     $("fAsg").querySelectorAll("button").forEach(x=>x.classList.toggle("on",ids.includes(x.dataset.u))); syncWho(); checkConflict(); });
   $("fAsg").querySelectorAll("button").forEach(b=>b.onclick=()=>{b.classList.toggle("on");syncWho();checkConflict();}); syncWho();
   let remList=rems.map(r=>r.minutes_before);
@@ -518,7 +538,7 @@ function openForm(it, presetStart){
     return {s,e,all}; };
   const checkConflict=()=>{ const t=readTimes(); if(!t||t.all){ $("fConflict").innerHTML=""; return; }
     const who=[...$("fAsg").querySelectorAll(".on")].map(b=>b.dataset.u); const e=t.e||new Date(t.s.getTime()+30*6e4);
-    const clash=S.items.filter(x=>x.id!==it?.id && !x.all_day).flatMap(x=>occurrences(x,t.s,e)).filter(o=>{ const a=S.assignees[o.it.id]||[]; const oe=o.end>o.start?o.end:new Date(o.start.getTime()+30*6e4); return o.start<e && oe>t.s && (who.length===0||a.length===0||a.some(u=>who.includes(u))); });
+    const clash=S.items.filter(x=>x.id!==it?.id && !x.all_day).flatMap(x=>occurrences(x,t.s,e)).filter(o=>{ const a=o.it.person_ids||[]; const oe=o.end>o.start?o.end:new Date(o.start.getTime()+30*6e4); return o.start<e && oe>t.s && (who.length===0||a.length===0||a.some(u=>who.includes(u))); });
     $("fConflict").innerHTML= clash.length? `<div class="warn">⚠️ באותה שעה כבר יש: ${clash.map(c=>esc(c.it.title)).join(", ")}</div>` : ""; };
   let endTouched = !!(it && it.end_at && (new Date(it.end_at)-new Date(it.start_at)) !== 36e5);
   const plus1h=v=>{ if(!v) return ""; const [H,M]=v.split(":").map(Number); const t=(H*60+M+60)%1440; return `${String(Math.floor(t/60)).padStart(2,"0")}:${String(t%60).padStart(2,"0")}`; };
@@ -532,19 +552,22 @@ function openForm(it, presetStart){
     const t=readTimes(); if(!t) return $("fErr").textContent="חסר תאריך";
     $("fSave").disabled=true;
     const rec=$("fRec").value||null;
-    const row={ family_id:S.family.id, kind, title, start_at:t.s.toISOString(), end_at:t.e?t.e.toISOString():null, all_day:t.all, category:$("fCat").value||null, location:$("fLoc").value.trim()||null, notes:$("fNotes").value.trim()||null, recurrence:rec, recurrence_until: rec&&$("fUntil").value? $("fUntil").value : null, updated_by:S.user.id, updated_at:new Date().toISOString() };
+    const who=[...$("fAsg").querySelectorAll(".on")].map(b=>b.dataset.u);
+    const row={ family_id:S.family.id, kind, title, person_ids:who, start_at:t.s.toISOString(), end_at:t.e?t.e.toISOString():null, all_day:t.all, category:$("fCat").value||null, location:$("fLoc").value.trim()||null, notes:$("fNotes").value.trim()||null, recurrence:rec, recurrence_until: rec&&$("fUntil").value? $("fUntil").value : null, updated_by:S.user.id, updated_at:new Date().toISOString() };
     let id=it?.id, error;
     if(isNew){ const r=await sb.from("items").insert(row).select("id").single(); error=r.error; id=r.data?.id; }
     else { ({error}=await sb.from("items").update(row).eq("id",id)); }
     if(error){ $("fSave").disabled=false; return $("fErr").textContent=error.message; }
-    const who=[...$("fAsg").querySelectorAll(".on")].map(b=>b.dataset.u);
+    // reminders go to the app users behind the chosen people; kids without the app -> both parents
+    const chosen=who.map(personOf).filter(Boolean);
+    const users=new Set(chosen.filter(p=>p.user_id).map(p=>p.user_id)); if(chosen.some(p=>!p.user_id)) coupleIds().forEach(u=>users.add(u));
     await sb.from("item_assignees").delete().eq("item_id",id);
-    if(who.length) await sb.from("item_assignees").insert(who.map(u=>({item_id:id,user_id:u})));
+    if(users.size) await sb.from("item_assignees").insert([...users].map(u=>({item_id:id,user_id:u})));
     const nm=$("fNotify").value; const notify = nm==="me"?[S.user.id] : nm==="all"? S.members.map(m=>m.user_id) : null;
     await sb.from("reminders").delete().eq("item_id",id);
     const uniq=[...new Set(remList)];
     if(uniq.length){ const {error:re}=await sb.from("reminders").insert(uniq.map(m=>({item_id:id,minutes_before:m,notify}))); if(re) toast(re.message); }
-    closeModal(); toast("נשמר ✓"); S.date=startOfDay(t.s); if(S.tab==="cal"&&S.view!=="month") S.view="day";
+    closeModal(); toast("נשמר ✓"); S.date=startOfDay(t.s);
     await loadAll(); notifyChange(isNew?"add":"edit",{id,title});
   };
 }
