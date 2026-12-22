@@ -71,6 +71,9 @@ input,select,textarea{width:100%;padding:11px;border:1px solid var(--ln);border-
 .mgrid .wd{text-align:center;font-size:12px;color:var(--mut);padding:4px 0}
 .mcell{min-height:58px;border-radius:8px;padding:3px;font-size:13px;cursor:pointer}
 .mcell.out{opacity:.35}
+.mcell.sel{background:#4f46e51f;box-shadow:inset 0 0 0 2px var(--p)}
+.mcell.sel .n{font-weight:800;color:var(--p)}
+.mcell.today.sel .n{color:#fff}
 .mcell.today .n{background:var(--p);color:#fff;border-radius:50%;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center}
 .mcell .dots{display:flex;flex-wrap:wrap;gap:2px;margin-top:3px}
 .mcell .dots i{width:6px;height:6px;border-radius:50%;display:block}
@@ -334,7 +337,7 @@ function renderCal(){
     const occ=occInRange(gs,ge);
     let h=`<div class="mgrid">${WD.map(w=>`<div class="wd">${w}</div>`).join("")}`;
     for(let i=0;i<42;i++){ const day=addDays(gs,i); const list=occ.filter(o=>sameDay(o.start,day));
-      h+=`<div class="mcell ${day.getMonth()!==d.getMonth()?"out":""} ${sameDay(day,new Date())?"today":""}" data-i="${i}"><span class="n">${day.getDate()}</span><div class="dots">${list.slice(0,6).map(o=>`<i style="background:${itemColor(o.it)}"></i>`).join("")}</div></div>`; }
+      h+=`<div class="mcell ${day.getMonth()!==d.getMonth()?"out":""} ${sameDay(day,new Date())?"today":""} ${sameDay(day,d)?"sel":""}" data-i="${i}"><span class="n">${day.getDate()}</span><div class="dots">${list.slice(0,6).map(o=>`<i style="background:${itemColor(o.it)}"></i>`).join("")}</div></div>`; }
     h+=`</div>`;
     const sel=occ.filter(o=>sameDay(o.start,d)); const refs=sel;
     h+=`<div class="card" style="margin-top:10px"><b>${d.toLocaleDateString("he-IL",{weekday:"long",day:"numeric",month:"long"})}</b> <span class="hdate">${hebDate(d)}</span>${sel.length?sel.map((o,i)=>liHtml(o,i)).join(""):'<div class="muted" style="padding-top:6px">אין כלום ביום הזה</div>'}</div>`;
