@@ -588,6 +588,12 @@ async function loadLists(){
   const {data}=await sb.from("list_items").select("*").eq("family_id",S.family.id).eq("week_start",ymd(S.listWeek)).order("position");
   S.lists=data||[]; if(S.tab==="lists"||S.tab==="tasks") render();
 }
+function ownerHtml(i,ed){
+  const p=personOf(i.owner_person); const bg=p?p.color:"#e5e7eb", fg=p?(isLight(p.color)?"#1f2937":"#fff"):"#6b7280";
+  const style=`background:${bg};color:${fg};border:none;border-radius:999px;padding:3px 10px;font-size:13px;margin-top:4px;width:auto;-webkit-appearance:none;appearance:none`;
+  if(!ed) return `<span style="${style};display:inline-block">${p?"👤 "+esc(p.name):"ללא אחראי"}</span>`;
+  return `<select data-lo="${i.id}" style="${style}"><option value="">ללא אחראי ▾</option>${S.persons.map(x=>`<option value="${x.id}" ${x.id===i.owner_person?"selected":""}>👤 ${esc(x.name)} ▾</option>`).join("")}</select>`;
+}
 function renderLists(){
   const ws=S.listWeek||weekStartOf(new Date()), we=addDays(ws,6), cur=sameDay(ws,weekStartOf(new Date()));
   setHeader(`${ws.toLocaleDateString("he-IL",{day:"numeric",month:"numeric"})} – ${we.toLocaleDateString("he-IL",{day:"numeric",month:"numeric"})}`, (S.tab==="tasks"?"📝 משימות שבועיות · ":"🛒 קניות · ")+(cur?"השבוע (ראשון–שבת)":(ws<weekStartOf(new Date())?"שבוע שעבר":"שבוע הבא")));
@@ -596,20 +602,25 @@ function renderLists(){
   const row=i=>`<div class="li ${i.checked?"done":""}" style="cursor:default">
      <button class="chk ${i.checked?"on":""}" data-lc="${i.id}" ${ed?"":"disabled"}>${i.checked?"✓":""}</button>
      <div class="main"><div class="t">${esc(i.text)}${i.qty?` <span class="muted" style="font-weight:400">× ${esc(i.qty)}</span>`:""}</div>
+       ${L==="tasks"?ownerHtml(i,ed):""}
        <div class="muted">${i.carried&&!i.checked?"↩ הועבר משבוע קודם":""}${i.checked&&memberOf(i.checked_by)?`${L==="shopping"?"נקנה":"בוצע"} ע״י ${esc(memberOf(i.checked_by).display_name)}`:""}</div></div>
      ${ed?`<button class="icon-btn" data-ld="${i.id}" title="מחיקה">🗑️</button>`:""}</div>`;
   let h="";
-  if(ed) h+=`<div class="card"><div class="row"><input id="lText" placeholder="${L==="shopping"?"מה לקנות? (למשל: חלב 3%)":"מה צריך לעשות השבוע?"}" style="flex:3">${L==="shopping"?`<input id="lQty" placeholder="כמות" style="flex:1">`:""}</div><button class="btn" id="lAdd" style="margin-top:8px">הוספה</button></div>`;
+  const ownerChips = L==="tasks" ? `<label style="margin-top:8px">אחראי/ת:</label><div class="chips" id="lOwner">${S.persons.map(p=>`<button class="chip ${S.lOwner===p.id?"on":""}" data-op="${p.id}"><span class="dot" style="background:${p.color}"></span> ${esc(p.name)}</button>`).join("")}</div>` : "";
+  if(ed) h+=`<div class="card"><div class="row"><input id="lText" placeholder="${L==="shopping"?"מה לקנות? (למשל: חלב 3%)":"מה צריך לעשות השבוע?"}" style="flex:3">${L==="shopping"?`<input id="lQty" placeholder="כמות" style="flex:1">`:""}</div>${ownerChips}<button class="btn" id="lAdd" style="margin-top:10px">הוספה</button></div>`;
   h+=`<div class="card"><b>${L==="shopping"?"לקנות":"לעשות"} (${open.length})</b>${open.length?open.map(row).join(""):`<div class="muted" style="padding-top:6px">${L==="shopping"?"הרשימה ריקה":"אין משימות פתוחות"} 🎉</div>`}</div>`;
   if(done.length) h+=`<div class="card"><b>${L==="shopping"?"נקנו":"בוצעו"} (${done.length})</b>${done.map(row).join("")}</div>`;
   h+=`<p class="muted" style="text-align:center">מה שלא סומן עובר אוטומטית לשבוע הבא${ed?"":" · יש לך הרשאת צפייה בלבד"}</p>`;
   $("mainEl").innerHTML=h;
   const add=async()=>{ const t=$("lText").value.trim(); if(!t) return; const q=$("lQty")?$("lQty").value.trim():"";
     $("lAdd").disabled=true;
-    const {error}=await sb.from("list_items").insert({family_id:S.family.id,list:L,text:t,qty:q||null,week_start:ymd(ws)});
+    const {error}=await sb.from("list_items").insert({family_id:S.family.id,list:L,text:t,qty:q||null,week_start:ymd(ws),owner_person: L==="tasks"?(S.lOwner||null):null});
     if(error){ toast(error.message); $("lAdd").disabled=false; return; }
     await loadLists(); setTimeout(()=>$("lText")&&$("lText").focus(),50); };
   if($("lAdd")){ $("lAdd").onclick=add; $("lText").onkeydown=e=>{ if(e.key==="Enter") add(); }; $("lQty")&&($("lQty").onkeydown=e=>{ if(e.key==="Enter") add(); }); }
+  $("mainEl").querySelectorAll("[data-op]").forEach(b=>b.onclick=()=>{ S.lOwner = S.lOwner===b.dataset.op ? null : b.dataset.op; $("lOwner").querySelectorAll("button").forEach(x=>x.classList.toggle("on",x.dataset.op===S.lOwner)); });
+  $("mainEl").querySelectorAll("[data-lo]").forEach(sel=>sel.onchange=async()=>{ const i=S.lists.find(x=>x.id===sel.dataset.lo); i.owner_person=sel.value||null; render();
+    const {error}=await sb.from("list_items").update({owner_person:i.owner_person}).eq("id",i.id); if(error){ toast(error.message); loadLists(); } });
   $("mainEl").querySelectorAll("[data-lc]").forEach(b=>b.onclick=async()=>{ const i=S.lists.find(x=>x.id===b.dataset.lc); const v=!i.checked;
     i.checked=v; i.checked_by=v?S.user.id:null; render();
     const {error}=await sb.from("list_items").update({checked:v,checked_by:v?S.user.id:null,checked_at:v?new Date().toISOString():null}).eq("id",i.id); if(error){ toast(error.message); loadLists(); } });
