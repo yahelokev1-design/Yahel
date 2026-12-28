@@ -611,9 +611,11 @@ function renderLists(){
   let h="";
   const ownerChips = L==="tasks" ? `<label style="margin-top:8px">אחראי/ת:</label><div class="chips" id="lOwner">${S.persons.map(p=>`<button class="chip ${S.lOwner===p.id?"on":""}" data-op="${p.id}"><span class="dot" style="background:${p.color}"></span> ${esc(p.name)}</button>`).join("")}</div>` : "";
   if(ed) h+=`<div class="card"><div class="row"><input id="lText" placeholder="${L==="shopping"?"מה לקנות? (למשל: חלב 3%)":"מה צריך לעשות השבוע?"}" style="flex:3">${L==="shopping"?`<input id="lQty" placeholder="כמות" style="flex:1">`:""}</div>${ownerChips}<button class="btn" id="lAdd" style="margin-top:10px">הוספה</button></div>`;
-  h+=`<div class="card"><b>${L==="shopping"?"לקנות":"לעשות"} (${open.length})</b>${open.length?open.map(row).join(""):`<div class="muted" style="padding-top:6px">${L==="shopping"?"הרשימה ריקה":"אין משימות פתוחות"} 🎉</div>`}</div>`;
-  if(done.length) h+=`<div class="card"><b>${L==="shopping"?"נקנו":"בוצעו"} (${done.length})</b>${done.map(row).join("")}</div>`;
-  h+=`<p class="muted" style="text-align:center">מה שלא סומן עובר אוטומטית לשבוע הבא${ed?"":" · יש לך הרשאת צפייה בלבד"}</p>`;
+  const lastDone=done.slice().sort((x,y)=>new Date(y.checked_at)-new Date(x.checked_at))[0];
+  const doneNote = done.length ? `<div class="warn" style="background:#e5f4e4;color:#166534;margin:8px 0 2px">✓ ${done.length} ${L==="shopping"?"פריטים כבר נקנו":"משימות כבר בוצעו"}${lastDone&&memberOf(lastDone.checked_by)?` · אחרון: ${esc(memberOf(lastDone.checked_by).display_name)}, ${new Date(lastDone.checked_at).toLocaleString("he-IL",{weekday:"short",hour:"2-digit",minute:"2-digit"})}`:""} · <a href="#doneCard" style="color:inherit">מופיעים למטה ↓</a></div>` : "";
+  h+=`<div class="card"><b>${L==="shopping"?"לקנות":"לעשות"} (${open.length})</b>${doneNote}${open.length?open.map(row).join(""):`<div class="muted" style="padding-top:6px">${L==="shopping"?"הרשימה ריקה":"אין משימות פתוחות"} 🎉</div>`}</div>`;
+  if(done.length) h+=`<div class="card" id="doneCard"><b>${L==="shopping"?"נקנו":"בוצעו"} (${done.length})</b>${done.map(row).join("")}</div>`;
+  h+=`<p class="muted" style="text-align:center">כל שבוע (ראשון–שבת) מתחיל רשימה חדשה. מה שלא סומן עובר אוטומטית לשבוע הבא, ומה שנקנה נשאר בשבוע שבו נקנה (החצים למעלה מראים שבועות קודמים)${ed?"":" · יש לך הרשאת צפייה בלבד"}</p>`;
   $("mainEl").innerHTML=h;
   const add=async()=>{ const t=$("lText").value.trim(); if(!t) return; const q=$("lQty")?$("lQty").value.trim():"";
     $("lAdd").disabled=true;
