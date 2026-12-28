@@ -428,7 +428,7 @@ async function renderSettings(){
   h+=`<p class="muted" style="margin-top:10px">צריך להפעיל התראות בכל טלפון בנפרד (גם אצל לירון).</p></div>`;
   h+=`<div class="card"><b>👤 הפרופיל שלי</b><label>שם</label><input id="sName" value="${esc(S.me?.display_name)}"><label>צבע</label><div class="chips" id="sColors">${COLORS.map(c=>`<button class="chip" data-c="${c}" style="background:${c};width:34px;height:34px;padding:0;${c===S.me?.color?"outline:3px solid var(--tx);":""}"></button>`).join("")}</div>
     <button class="btn sec" id="sSave" style="margin-top:12px">שמירה</button></div>`;
-  h+=`<div class="card"><div class="muted">מחובר/ת כ: ${esc(S.user.email)}</div><button class="btn sec" id="sOut" style="margin-top:10px">התנתקות</button></div>`;
+  h+=`<div class="card"><div class="muted">מחובר/ת כ: ${esc(S.user.email)} · גרסה ${APP_VERSION}</div><button class="btn sec" id="sOut" style="margin-top:10px">התנתקות</button></div>`;
   $("mainEl").innerHTML=h;
   $("pushOn") && ($("pushOn").onclick=()=>ensurePush(true));
   $("pushTest") && ($("pushTest").onclick=async()=>{ $("pushTest").disabled=true; setTimeout(()=>$("pushTest")&&($("pushTest").disabled=false),8000); const {data,error}=await sb.functions.invoke("push",{body:{action:"test"}}); toast(error?"שגיאה בשליחה":`נשלחה בדיקה ל-${data.sent} מכשירים`); });
@@ -454,7 +454,9 @@ async function ensurePush(interactive){
     if(interactive){ toast("ההתראות הופעלו ✅"); render(); }
   }catch(e){ if(interactive) toast("שגיאה בהפעלת התראות: "+e.message,4000); console.error(e); }
 }
-if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
+if("serviceWorker" in navigator){ navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(r=>r.update()).catch(()=>{});
+  document.addEventListener("visibilitychange",()=>{ if(!document.hidden) navigator.serviceWorker.getRegistration().then(r=>r&&r.update()).catch(()=>{}); }); }
+const APP_VERSION="2026-12-28";
 
 // ---------- details ----------
 function openModal(html){ $("sheet").innerHTML=html; $("modal").classList.remove("hidden"); }

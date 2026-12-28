@@ -1,6 +1,25 @@
-// Service worker: shows reminders even when the app is closed
+// Service worker: shows reminders even when the app is closed,
+// and always loads the newest version of the app (no stale copies on iPhone).
+const VERSION = "2026-12-28-1";
+
 self.addEventListener("install", () => self.skipWaiting());
-self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener("activate", (event) => {
+  event.waitUntil((async () => {
+    await self.clients.claim();
+    // reload any open window that might still be showing an old version
+    const all = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const c of all) { try { await c.navigate(c.url); } catch (e) {} }
+  })());
+});
+
+// pages and app files: always ask the network first, fall back to cache only if offline
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  event.respondWith(fetch(req, { cache: "no-store" }).catch(() => caches.match(req)));
+});
 
 self.addEventListener("push", (event) => {
   let data = {};
