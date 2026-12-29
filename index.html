@@ -242,14 +242,15 @@ function show(v){ ["authView","onboardView","appView"].forEach(x=>$(x).classList
 
 // ---------- data ----------
 async function loadAll(){
-  const [{data:mem},{data:items},{data:asg},{data:rem},{data:per}] = await Promise.all([
+  const [{data:mem},{data:items},{data:asg},{data:rem},{data:per},{data:fil}] = await Promise.all([
     sb.from("members").select("*").eq("family_id",S.family.id).order("created_at"),
     sb.from("items").select("*").eq("family_id",S.family.id),
     sb.from("item_assignees").select("*"),
     sb.from("reminders").select("*"),
-    sb.from("persons").select("*").eq("family_id",S.family.id).order("position").order("created_at")
+    sb.from("persons").select("*").eq("family_id",S.family.id).order("position").order("created_at"),
+    sb.from("item_files").select("*").eq("family_id",S.family.id).order("created_at")
   ]);
-  S.members=mem||[]; S.persons=per||[]; S.me=S.members.find(m=>m.user_id===S.user.id); S.items=items||[];
+  S.members=mem||[]; S.persons=per||[]; S.files={}; (fil||[]).forEach(f=>(S.files[f.item_id] ||= []).push(f)); S.me=S.members.find(m=>m.user_id===S.user.id); S.items=items||[];
   S.assignees={}; (asg||[]).forEach(a=>(S.assignees[a.item_id] ||= []).push(a.user_id));
   S.reminders={}; (rem||[]).forEach(r=>(S.reminders[r.item_id] ||= []).push(r));
   render();
@@ -261,6 +262,7 @@ function subscribeRealtime(){
   rtChan=sb.channel("fam").on("postgres_changes",{event:"*",schema:"public",table:"items",filter:`family_id=eq.${S.family.id}`},again)
     .on("postgres_changes",{event:"*",schema:"public",table:"item_assignees"},again)
     .on("postgres_changes",{event:"*",schema:"public",table:"reminders"},again)
+    .on("postgres_changes",{event:"*",schema:"public",table:"item_files",filter:`family_id=eq.${S.family.id}`},again)
     .on("postgres_changes",{event:"*",schema:"public",table:"persons",filter:`family_id=eq.${S.family.id}`},again)
     .on("postgres_changes",{event:"*",schema:"public",table:"list_items",filter:`family_id=eq.${S.family.id}`},()=>{ clearTimeout(S._lt); S._lt=setTimeout(loadLists,300); })
     .on("postgres_changes",{event:"UPDATE",schema:"public",table:"families",filter:`id=eq.${S.family.id}`},p=>{ S.family={...S.family,...p.new}; render(); }).subscribe();
@@ -357,7 +359,7 @@ function liHtml(o,i){
   const showChk = it.kind==="task" && !it.recurrence;
   return `<div class="li ${it.done?"done":""}" data-li="${i}">
     ${showChk?`<button class="chk ${it.done?"on":""}" data-chk="${i}">${it.done?"✓":""}</button>`:`<div class="bar" style="background:${itemColor(it)}"></div>`}
-    <div class="main"><div class="t">${esc(it.title)}</div><div class="muted">${it.all_day?"כל היום":hm(o.start)+(it.end_at?"–"+hm(o.end):"")}${a.length?" · "+esc(a.join(", ")):""}${(S.reminders[it.id]||[]).length?" · 🔔":""}${it.recurrence?" · 🔁":""}</div></div></div>`;
+    <div class="main"><div class="t">${esc(it.title)}</div><div class="muted">${it.all_day?"כל היום":hm(o.start)+(it.end_at?"–"+hm(o.end):"")}${a.length?" · "+esc(a.join(", ")):""}${(S.reminders[it.id]||[]).length?" · 🔔":""}${it.recurrence?" · 🔁":""}${(S.files[it.id]||[]).length?` · 📎${S.files[it.id].length}`:""}</div></div></div>`;
 }
 function bindLis(refs){
   $("mainEl").querySelectorAll("[data-li]").forEach(el=>el.onclick=()=>{const o=refs[+el.dataset.li];openDetails(o.it,o.start);});
@@ -456,7 +458,48 @@ async function ensurePush(interactive){
 }
 if("serviceWorker" in navigator){ navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(r=>r.update()).catch(()=>{});
   document.addEventListener("visibilitychange",()=>{ if(!document.hidden) navigator.serviceWorker.getRegistration().then(r=>r&&r.update()).catch(()=>{}); }); }
-const APP_VERSION="2026-12-28";
+const APP_VERSION="2026-12-29";
+
+// ---------- attachments ----------
+async function shrinkImage(file){
+  if(!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size<700000) return file;
+  try{
+    const bmp=await createImageBitmap(file); const max=1800; const k=Math.min(1,max/Math.max(bmp.width,bmp.height));
+    const c=document.createElement("canvas"); c.width=Math.round(bmp.width*k); c.height=Math.round(bmp.height*k);
+    c.getContext("2d").drawImage(bmp,0,0,c.width,c.height);
+    const blob=await new Promise(r=>c.toBlob(r,"image/jpeg",0.85)); if(!blob) return file;
+    return new File([blob], file.name.replace(/\.\w+$/,"")+".jpg", {type:"image/jpeg"});
+  }catch(e){ return file; }
+}
+async function uploadFiles(itemId, files){
+  let ok=0;
+  for(const f0 of files){
+    if(f0.size>25*1024*1024){ toast(`"${f0.name}" גדול מדי (עד 25MB)`); continue; }
+    const f=await shrinkImage(f0);
+    const ext=(f.name.match(/\.([a-z0-9]{1,8})$/i)||[,"bin"])[1].toLowerCase();
+    const path=`${S.family.id}/${itemId}/${Date.now()}-${Math.random().toString(36).slice(2,8)}.${ext}`;
+    const {error}=await sb.storage.from("attachments").upload(path,f,{contentType:f.type||"application/octet-stream"});
+    if(error){ toast("שגיאה בהעלאה: "+error.message,4000); continue; }
+    const {error:e2}=await sb.from("item_files").insert({item_id:itemId,family_id:S.family.id,path,name:f0.name,mime:f.type,size:f.size});
+    if(e2){ toast(e2.message); continue; } ok++;
+  }
+  return ok;
+}
+async function renderFiles(it){
+  const box=$("dFiles"); if(!box) return; const list=S.files[it.id]||[];
+  if(!list.length){ box.innerHTML=`<div class="muted">אין קבצים מצורפים</div>`; return; }
+  const {data}=await sb.storage.from("attachments").createSignedUrls(list.map(f=>f.path),3600);
+  const url=p=>(data||[]).find(d=>d.path===p)?.signedUrl;
+  box.innerHTML=`<div style="display:flex;flex-wrap:wrap;gap:8px">${list.map(f=>{ const u=url(f.path)||"#"; const img=(f.mime||"").startsWith("image/");
+    return `<div style="position:relative;width:${img?"96px":"100%"}">
+      <a href="${u}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit">
+      ${img?`<img src="${u}" style="width:96px;height:96px;object-fit:cover;border-radius:10px;display:block">`
+           :`<div class="li" style="padding:8px;border:1px solid var(--ln);border-radius:10px"><span style="font-size:22px">${/pdf/.test(f.mime||"")?"📄":"📎"}</span><div class="main"><div class="t">${esc(f.name)}</div><div class="muted">${f.size?Math.max(1,Math.round(f.size/1024))+" KB":""}</div></div></div>`}</a>
+      ${canEdit()?`<button data-fx="${f.id}" style="position:absolute;top:4px;left:4px;border:none;border-radius:50%;width:24px;height:24px;background:#000a;color:#fff;cursor:pointer">✕</button>`:""}</div>`; }).join("")}</div>`;
+  box.querySelectorAll("[data-fx]").forEach(b=>b.onclick=async e=>{ e.preventDefault(); const f=list.find(x=>x.id===b.dataset.fx); if(!confirm(`למחוק את "${f.name}"?`)) return;
+    await sb.storage.from("attachments").remove([f.path]); await sb.from("item_files").delete().eq("id",f.id);
+    S.files[it.id]=(S.files[it.id]||[]).filter(x=>x.id!==f.id); renderFiles(it); });
+}
 
 // ---------- details ----------
 function openModal(html){ $("sheet").innerHTML=html; $("modal").classList.remove("hidden"); }
@@ -479,6 +522,8 @@ function openDetails(it, occStart){
    <div style="margin-top:6px"><b>תזכורות:</b> ${rem.length?rem.join(", "):"ללא"}</div>
    ${it.notes?`<div style="margin-top:6px;white-space:pre-wrap">${esc(it.notes)}</div>`:""}
    ${it.done?`<div style="margin-top:6px;color:var(--ok)"><b>בוצע</b> ע״י ${esc(memberOf(it.done_by)?.display_name||"")}</div>`:""}
+   <div style="margin-top:10px"><b>📎 קבצים ותמונות</b><div id="dFiles" style="margin-top:6px"><div class="muted">טוען…</div></div>
+     ${canEdit()?`<label class="chip" style="display:inline-block;margin-top:8px;color:var(--tx)">➕ הוספת קובץ או תמונה<input type="file" id="dUp" multiple accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt" style="display:none"></label>`:""}</div>
    <div class="muted" style="margin-top:8px">נוצר ע״י ${esc(creator||"")}${updater&&it.updated_by!==it.created_by?` · עודכן לאחרונה ע״י ${esc(updater)}`:""}</div>
    </div>
    <div style="display:grid;gap:8px">`;
@@ -489,6 +534,9 @@ function openDetails(it, occStart){
   h+=`<button class="btn sec" id="dClose">סגירה</button></div>`;
   openModal(h);
   $("dClose").onclick=closeModal;
+  renderFiles(it);
+  $("dUp") && ($("dUp").onchange=async()=>{ const fs=[...$("dUp").files]; if(!fs.length) return; $("dFiles").innerHTML=`<div class="muted">מעלה ${fs.length} קבצים…</div>`;
+    const n=await uploadFiles(it.id,fs); await loadAll(); renderFiles(it); if(n){ toast(`הועלו ${n} קבצים ✓`); } });
   $("dDone") && ($("dDone").onclick=async()=>{ await toggleDone(it); closeModal(); });
   $("dTake") && ($("dTake").onclick=async()=>{ if(myPerson()) await sb.from("items").update({person_ids:[myPerson().id]}).eq("id",it.id); await sb.from("item_assignees").delete().eq("item_id",it.id); await sb.from("item_assignees").insert({item_id:it.id,user_id:S.user.id}); await sb.from("items").update({updated_by:S.user.id,updated_at:new Date().toISOString()}).eq("id",it.id); notifyChange("take",it); toast("עכשיו זה שלך"); closeModal(); loadAll(); });
   $("dSnooze").onclick=async()=>{ const {error}=await sb.from("snoozes").insert({item_id:it.id,fire_at:new Date(Date.now()+10*6e4).toISOString()}); toast(error?error.message:"אזכיר לך בעוד 10 דקות"); closeModal(); };
@@ -526,6 +574,9 @@ function openForm(it, presetStart){
    <label>קטגוריה</label><select id="fCat"><option value="">—</option>${CATS.map(c=>`<option ${it?.category===c?"selected":""}>${c}</option>`).join("")}</select>
    <label>מיקום</label><input id="fLoc" value="${esc(it?.location||"")}">
    <label>הערות</label><textarea id="fNotes" rows="2">${esc(it?.notes||"")}</textarea>
+   <label>📎 קבצים ותמונות${it&&(S.files[it.id]||[]).length?` (כבר מצורפים ${S.files[it.id].length})`:""}</label>
+   <label class="chip" style="display:inline-block;color:var(--tx)">➕ צירוף קובץ או תמונה<input type="file" id="fFiles" multiple accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt" style="display:none"></label>
+   <div id="fFilesList" class="muted" style="margin-top:6px"></div>
    <div id="fErr" class="err"></div>
    <div class="row" style="margin-top:14px"><button class="btn" id="fSave">שמירה</button><button class="btn sec" id="fCancel">ביטול</button></div>`;
   openModal(h);
@@ -559,8 +610,10 @@ function openForm(it, presetStart){
   $("fEnd").addEventListener("change",()=>{ endTouched = $("fEnd").value!==plus1h($("fStart").value); });
   ["fDate","fStart","fEnd","fAll"].forEach(id=>$(id).addEventListener("change",checkConflict)); checkConflict();
   $("fCancel").onclick=closeModal;
+  $("fFiles").onchange=()=>{ const fs=[...$("fFiles").files]; $("fFilesList").textContent= fs.length? "ייצורפו בשמירה: "+fs.map(f=>f.name).join(", ") : ""; };
   $("fSave").onclick=async()=>{
     const title=$("fTitle").value.trim(); if(!title) return $("fErr").textContent="חסרה כותרת";
+    const pend=[...($("fFiles")?.files||[])];
     const t=readTimes(); if(!t) return $("fErr").textContent="חסר תאריך";
     $("fSave").disabled=true;
     const rec=$("fRec").value||null;
@@ -580,6 +633,7 @@ function openForm(it, presetStart){
     const uniq=[...new Set(remList)];
     if(uniq.length){ const {error:re}=await sb.from("reminders").insert(uniq.map(m=>({item_id:id,minutes_before:m,notify}))); if(re) toast(re.message); }
     closeModal(); toast("נשמר ✓"); S.date=startOfDay(t.s);
+    if(pend.length){ toast(`מעלה ${pend.length} קבצים…`,6000); await uploadFiles(id,pend); }
     await loadAll(); notifyChange(isNew?"add":"edit",{id,title});
   };
 }

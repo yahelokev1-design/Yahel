@@ -1,6 +1,6 @@
 // Service worker: shows reminders even when the app is closed,
 // and always loads the newest version of the app (no stale copies on iPhone).
-const VERSION = "2026-12-28-1";
+const VERSION = "2026-12-29-1";
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => {
